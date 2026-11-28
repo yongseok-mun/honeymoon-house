@@ -23,7 +23,7 @@
   th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:right }
   th:nth-child(-n+3), td:nth-child(-n+3) { text-align:left }
   tbody tr { cursor:pointer } tbody tr:hover, tr.sel { background:color-mix(in srgb, var(--accent) 12%, transparent) }
-  .star { color:#e0a100 } .fav { color:#e0245e }
+  .star { color:#e0a100 } tr.over { opacity:.5 } .tag { font-size:11px; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, #e08a00 20%, transparent); color:#c07000 } .fav { color:#e0245e }
   button { font:inherit; font-size:13px; padding:3px 10px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; cursor:pointer }
   textarea { width:100%; min-height:60px; font:inherit; padding:6px; background:transparent; color:inherit; border:1px solid var(--line); border-radius:6px } .up { color:#d63b3b } .down { color:#2f6fde }
   #detail { scroll-margin-top:70px }
@@ -47,7 +47,7 @@
       <label><input type="checkbox" name="band" value="20" checked>20평대 <span class="mute">(전용 45~66㎡)</span></label>
       <label><input type="checkbox" name="band" value="30" checked>30평대 <span class="mute">(66~105㎡)</span></label>
     </fieldset>
-    <fieldset><legend>예산</legend><input type="number" id="budget" step="0.5" placeholder="제한없음">억 이하</fieldset>
+    <fieldset><legend>예산</legend><input type="number" id="budget" step="0.5" value="10" placeholder="제한없음">억 <span class="mute">(+10%까지 흐리게)</span></fieldset>
     <fieldset><legend>준공</legend><input type="number" id="build" placeholder="1990">년 이후</fieldset>
     <fieldset><label><input type="checkbox" id="favOnly">♥ 찜만</label><button id="share" type="button">찜 공유 링크 복사</button></fieldset>
   </div>
@@ -56,7 +56,7 @@
   <div class="chart"><canvas id="trend"></canvas></div>
 
   <h2>임장 추천 단지</h2>
-  <div class="mute">점수 = 발산역 통근 40% + 구 평균 대비 ㎡당 가격(쌀수록↑) 30% + 최근 1년 거래량 15% + 연식 15%. ★ = 상위 10곳. 행을 누르면 상세.</div>
+  <div class="mute">예산 이하 단지만 ★ 추천 대상, 예산 +10% 이내는 협상 여지로 흐리게 표시. 점수 = 발산역 통근 40% + 구 평균 대비 ㎡당 가격(쌀수록↑) 30% + 최근 1년 거래량 15% + 연식 15%. ★ = 상위 10곳. 행을 누르면 상세.</div>
   <div class="scroll"><table>
     <thead><tr><th>점수</th><th>단지</th><th>구·동</th><th>최근6개월 중위</th><th>6개월 변동</th><th>전고점 대비</th><th>1년 거래</th><th>준공</th><th>통근(추정)</th></tr></thead>
     <tbody id="list"></tbody>
@@ -97,6 +97,11 @@ let ROWS = [], trend, cx, groups = [], cur;
 // shortcut: 기기 간 자동 동기화 없음(링크로 수동 병합), 불편해지면 공유 저장소(시트 등)로 교체
 const FAV = JSON.parse(localStorage.getItem('fav') || '{}');
 const saveFav = () => localStorage.setItem('fav', JSON.stringify(FAV));
+const budget = () => +$('#budget').value * 10000 || Infinity;
+$('#budget').value = localStorage.getItem('budget') ?? 10;
+$('#budget').addEventListener('input', () => localStorage.setItem('budget', $('#budget').value));
+// 그래프용 예산 점선 dataset
+const budgetLine = data => isFinite(budget()) ? [{ label: '예산', data, borderColor: '#e08a00', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5, type: 'line', showLine: true }] : [];
 const keyOf = g => g.gu + '|' + g.dong + '|' + g.apt;
 
 function filtered() {
@@ -112,6 +117,7 @@ function drawTrend(rows) {
   const labels = [...new Set(rows.map(r => r.date.slice(0, 7)))].sort();
   const datasets = Object.keys(by).map(gu => ({ label: gu, borderColor: GU_COLOR[gu], backgroundColor: GU_COLOR[gu], tension: .3, pointRadius: 2, spanGaps: true,
     data: labels.map(m => by[gu][m] ? med(by[gu][m]) / 10000 : null) }));
+  datasets.push(...budgetLine(labels.map(() => budget() / 10000)));
   trend?.destroy();
   trend = new Chart($('#trend'), { type: 'line', data: { labels, datasets },
     options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
@@ -123,7 +129,7 @@ function drawList(rows) {
   if (!rows.length) { $('#list').innerHTML = '<tr><td colspan="9">조건에 맞는 거래 없음</td></tr>'; return; }
   const last = rows.reduce((m, r) => r.date > m ? r.date : m, '');
   const ago = n => { const d = new Date(last); d.setMonth(d.getMonth() - n); return d.toISOString().slice(0, 10); };
-  const c6 = ago(6), c12 = ago(12), budget = +$('#budget').value * 10000 || Infinity;
+  const c6 = ago(6), c12 = ago(12), B = budget();
   const map = new Map();
   for (const r of rows) { const k = r.gu + '|' + r.dong + '|' + r.apt; (map.get(k) ?? map.set(k, { ...r, trades: [] }).get(k)).trades.push(r); }
   groups = [];
@@ -136,7 +142,8 @@ function drawList(rows) {
     g.stale = !recent.length;
     const base = recent.length ? recent : g.trades.slice(0, 3);
     g.price = med(base.map(t => t.price));
-    if (g.price > budget) continue;
+    if (g.price > B * 1.1) continue;
+    g.over = g.price > B;
     g.ppa = med(base.map(t => t.price / t.area));
     g.change = recent.length && prev.length ? g.price / med(prev.map(t => t.price)) - 1 : null;
     g.min = commute(g.gu, g.dong);
@@ -152,10 +159,10 @@ function drawList(rows) {
   const rng = f => [Math.min(...groups.map(f)), Math.max(...groups.map(f))];
   const [mLo, mHi] = rng(g => g.min), [vLo, vHi] = rng(g => g.ppa / guPpa[g.gu]), [nLo, nHi] = rng(g => Math.log(g.n12)), [bLo, bHi] = rng(g => g.build);
   for (const g of groups) g.score = 100 * (.4 * (1 - norm(g.min, mLo, mHi)) + .3 * (1 - norm(g.ppa / guPpa[g.gu], vLo, vHi)) + .15 * norm(Math.log(g.n12), nLo, nHi) + .15 * norm(g.build, bLo, bHi));
-  groups.sort((a, b) => b.score - a.score);
-  $('#list').innerHTML = groups.slice(0, 100).map((g, i) => `<tr data-i="${i}">
-    <td>${i < 10 ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td>
-    <td${g.stale ? ' title="6개월 내 거래 없음: 최근 3건 기준"' : ''}>${eok(g.price)}${g.stale ? '*' : ''}</td><td class="${g.change > 0 ? 'up' : g.change < 0 ? 'down' : ''}">${g.change == null ? '-' : (g.change * 100).toFixed(1) + '%'}</td>
+  groups.sort((a, b) => a.over - b.over || b.score - a.score); // 예산 안 단지가 항상 위
+  $('#list').innerHTML = groups.slice(0, 100).map((g, i) => `<tr data-i="${i}"${g.over ? ' class="over"' : ''}>
+    <td>${i < 10 && !g.over ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td>
+    <td${g.stale ? ' title="6개월 내 거래 없음: 최근 3건 기준"' : ''}>${eok(g.price)}${g.stale ? '*' : ''}${g.over ? ` <span class="tag">+${((g.price / B - 1) * 100).toFixed(0)}%</span>` : ''}</td><td class="${g.change > 0 ? 'up' : g.change < 0 ? 'down' : ''}">${g.change == null ? '-' : (g.change * 100).toFixed(1) + '%'}</td>
     <td title="전고점 ${g.peakMonth}">${g.fromPeak > -0.005 ? '신고가권' : (g.fromPeak * 100).toFixed(1) + '%'}</td>
     <td>${g.n12}</td><td>${g.build || '-'}</td><td>${g.min}분</td></tr>`).join('') || '<tr><td colspan="9">예산 안의 단지 없음</td></tr>';
 }
@@ -178,10 +185,11 @@ function showDetail(i) {
   cx?.destroy();
   const pts = band => g.trades.filter(t => (t.area < 66) === (band === 20)).map(t => ({ x: Date.parse(t.date), y: t.price / 10000, t }));
   cx = new Chart($('#cx'), { type: 'scatter',
-    data: { datasets: [{ label: '20평대', data: pts(20), backgroundColor: '#16a34a' }, { label: '30평대', data: pts(30), backgroundColor: '#2f6fde' }] },
+    data: { datasets: [{ label: '20평대', data: pts(20), backgroundColor: '#16a34a' }, { label: '30평대', data: pts(30), backgroundColor: '#2f6fde' },
+      ...budgetLine(g.trades.length ? [{ x: Date.parse(g.trades.at(-1).date), y: budget() / 10000 }, { x: Date.parse(g.trades[0].date), y: budget() / 10000 }] : [])] },
     options: { maintainAspectRatio: false,
       scales: { x: { ticks: { callback: v => new Date(v).toISOString().slice(0, 7) } }, y: { ticks: { callback: v => v + '억' } } },
-      plugins: { tooltip: { callbacks: { label: c => `${c.raw.t.date} ${c.raw.t.area}㎡ ${c.raw.t.floor}층 ${eok(c.raw.t.price)}` } } } } });
+      plugins: { tooltip: { callbacks: { label: c => c.raw.t ? `${c.raw.t.date} ${c.raw.t.area}㎡ ${c.raw.t.floor}층 ${eok(c.raw.t.price)}` : `예산 ${c.raw.y}억` } } } } });
   $('#dRows').innerHTML = g.trades.slice(0, 30).map(t => `<tr><td>${t.date}</td><td>${t.area}㎡</td><td>${t.floor}</td><td>${eok(t.price)}</td></tr>`).join('');
   $('#detail').scrollIntoView({ behavior: 'smooth' });
 }
