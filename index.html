@@ -162,7 +162,7 @@ function render() { const rows = filtered(); drawTrend(rows); drawList(rows); $(
 
 fetch('data.json').then(r => r.json()).then(d => {
   ROWS = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]])));
-  $('#updated').textContent = new Date(d.updated).toLocaleString('ko-KR');
+  $('#updated').textContent = d.updated ? new Date(d.updated).toLocaleString('ko-KR') : '아직 데이터 없음 (API 키 반영 대기)';
   document.querySelectorAll('.filters input').forEach(e => e.addEventListener('input', render));
   $('#list').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr) showDetail(+tr.dataset.i); });
   render();
