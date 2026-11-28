@@ -8,7 +8,7 @@ from datetime import date, datetime, timezone
 
 URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
 GU = {"11500": "강서구", "11470": "양천구", "11440": "마포구", "11560": "영등포구"}
-MONTHS = 36
+MONTHS = 60  # 2021~22 전고점 포함
 MIN_AR, MAX_AR = 45, 105  # 전용㎡. 20평대(59㎡)~30평대(84㎡, 99㎡) 포함
 COLS = ["gu", "dong", "apt", "area", "price", "date", "floor", "build"]
 
@@ -38,7 +38,10 @@ def parse(xml_text, gu):
         rows.append([gu, g("umdNm"), g("aptNm"), ar, int(g("dealAmount").replace(",", "")),
                      f"{g('dealYear')}-{int(g('dealMonth')):02d}-{int(g('dealDay')):02d}",
                      int(g("floor") or 0), int(g("buildYear") or 0)])
-    return int(root.findtext(".//totalCount") or 0), rows
+    total = root.findtext(".//totalCount")
+    if total is None:  # 성공 코드인데 건수 누락 → 누락 데이터 배포 방지
+        raise RuntimeError("totalCount 없음")
+    return int(total), rows
 
 
 def get(key, lawd, ym, page):
@@ -67,9 +70,10 @@ def main():
                     break
                 page += 1
         print(gu, "done", len(rows), file=sys.stderr)
-    with open("data.json", "w") as f:
+    with open("data.json.tmp", "w") as f:
         json.dump({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
                    "cols": COLS, "rows": rows}, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace("data.json.tmp", "data.json")  # 쓰다 실패해도 잘린 파일이 남지 않게
 
 
 if __name__ == "__main__":
