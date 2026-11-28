@@ -26,7 +26,7 @@ def parse(xml_text, gu):
     root = ET.fromstring(xml_text)
     code = root.findtext(".//resultCode")
     if code not in ("00", "000"):
-        raise RuntimeError(f"API 오류 {code}: {root.findtext('.//resultMsg')}")
+        raise RuntimeError(f"API 오류 {code}: {xml_text[:500]}")  # 인증 오류는 형식이 달라 원문을 그대로 보여줌
     rows = []
     for it in root.iter("item"):
         g = lambda k: (it.findtext(k) or "").strip()
