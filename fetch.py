@@ -111,6 +111,7 @@ def match(lots, cache):
 def households(key, lots):
     """세대수 수집. 실패해도 실거래 수집은 막지 않고 캐시로 매칭."""
     cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
+    fails = 0
     try:
         for lawd, gu in GU.items():
             page = 1
@@ -118,11 +119,22 @@ def households(key, lots):
                 b = jbody(http(LIST_URL, {"serviceKey": key, "sigunguCode": lawd, "pageNo": page, "numOfRows": 1000}))
                 for it in as_list(b.get("items")):
                     c = it["kaptCode"]
-                    if c not in cache:
-                        ib = jbody(http(INFO_URL, {"serviceKey": key, "kaptCode": c}))
-                        info = ib.get("item") or as_list(ib.get("items"))[0]
-                        cache[c] = {"gu": gu, "name": info.get("kaptName") or it.get("kaptName", ""),
-                                    "addr": info.get("kaptAddr", ""), "hh": int(info.get("kaptdaCnt") or 0)}
+                    if c in cache:
+                        continue
+                    for attempt in range(2):  # 단지별 04 오류가 간헐적으로 남 → 한 번 쉬고 재시도, 그래도 안 되면 다음 실행 때
+                        try:
+                            ib = jbody(http(INFO_URL, {"serviceKey": key, "kaptCode": c}))
+                            info = ib.get("item") or as_list(ib.get("items"))[0]
+                            cache[c] = {"gu": gu, "name": info.get("kaptName") or it.get("kaptName", ""),
+                                        "addr": info.get("kaptAddr", ""), "hh": int(float(info.get("kaptdaCnt") or 0))}  # 182.0 처럼 실수로 옴
+                            fails = 0
+                            break
+                        except (RuntimeError, KeyError, ValueError, IndexError):
+                            time.sleep(2)
+                    else:
+                        fails += 1
+                        if fails >= 20:
+                            raise RuntimeError("기본정보 연속 20건 실패")
                 if page * 1000 >= int(b.get("totalCount") or 0):
                     break
                 page += 1
