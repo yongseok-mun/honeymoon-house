@@ -23,7 +23,8 @@
   th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:right }
   th:nth-child(-n+3), td:nth-child(-n+3) { text-align:left }
   tbody tr { cursor:pointer } tbody tr:hover, tr.sel { background:color-mix(in srgb, var(--accent) 12%, transparent) }
-  .star { color:#e0a100 } tr.over { opacity:.5 } .tag { font-size:11px; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, #e08a00 20%, transparent); color:#c07000 } .fav { color:#e0245e }
+  #list td:nth-child(4) { text-align:left }
+  .star { color:#e0a100 } .area b { font-weight:600 } .area .mute { font-size:12px } tr.over { opacity:.5 } .tag { font-size:11px; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, #e08a00 20%, transparent); color:#c07000 } .fav { color:#e0245e }
   button { font:inherit; font-size:13px; padding:3px 10px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; cursor:pointer }
   textarea { width:100%; min-height:60px; font:inherit; padding:6px; background:transparent; color:inherit; border:1px solid var(--line); border-radius:6px } .up { color:#d63b3b } .down { color:#2f6fde }
   #detail { scroll-margin-top:70px }
@@ -44,8 +45,8 @@
       <label><input type="checkbox" name="gu" value="영등포구" checked>영등포</label>
     </fieldset>
     <fieldset><legend>평형</legend>
-      <label><input type="checkbox" name="band" value="20" checked>20평대 <span class="mute">(전용 45~66㎡)</span></label>
-      <label><input type="checkbox" name="band" value="30" checked>30평대 <span class="mute">(66~105㎡)</span></label>
+      <label><input type="checkbox" name="band" value="20" checked>20평대 <span class="mute">(전용 49~66㎡ · 공급 ≈20~26평형)</span></label>
+      <label><input type="checkbox" name="band" value="30" checked>30평대 <span class="mute">(전용 66~105㎡ · 공급 ≈27~42평형)</span></label>
     </fieldset>
     <fieldset><legend>예산</legend><input type="number" id="budget" step="0.5" value="10" placeholder="제한없음">억 <span class="mute">(+10%까지 흐리게)</span></fieldset>
     <fieldset><legend>준공</legend><input type="number" id="build" placeholder="1990">년 이후</fieldset>
@@ -56,10 +57,10 @@
   <h2>구별 월 중위 거래가</h2>
   <div class="chart"><canvas id="trend"></canvas></div>
 
-  <h2>임장 추천 단지</h2>
+  <h2>임장 추천 (단지 × 면적별)</h2>
   <div class="mute">예산 이하 단지만 ★ 추천 대상, 예산 +10% 이내는 협상 여지로 흐리게 표시. 점수 = 발산역 통근 40% + 구 평균 대비 ㎡당 가격(쌀수록↑) 30% + 최근 1년 거래량 15% + 연식 15%. ★ = 상위 10곳. 행을 누르면 상세.</div>
   <div class="scroll"><table>
-    <thead><tr><th>점수</th><th>단지</th><th>구·동</th><th>최근6개월 중위</th><th>6개월 변동</th><th>전고점 대비</th><th>1년 거래</th><th>준공</th><th>통근(추정)</th></tr></thead>
+    <thead><tr><th>점수</th><th>단지</th><th>면적 (전용 / 공급)</th><th>구·동</th><th>최근6개월 중위</th><th>6개월 변동</th><th>전고점 대비</th><th>1년 거래</th><th>준공</th><th>통근(추정)</th></tr></thead>
     <tbody id="list"></tbody>
   </table></div>
 
@@ -68,11 +69,11 @@
     <div class="mute" id="dLinks"></div>
     <p><button id="favBtn" type="button"></button></p>
     <textarea id="memo" placeholder="임장 메모 (이 기기에 저장 · 공유 링크로 상대에게 전달)"></textarea>
-    <div class="scroll"><table><thead><tr><th>전용</th><th>1년 거래</th><th>1년 중위</th><th>최근 거래</th></tr></thead><tbody id="dAreas"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>면적 (전용 / 공급)</th><th>1년 거래</th><th>1년 중위</th><th>최근 거래</th></tr></thead><tbody id="dAreas"></tbody></table></div>
     <div class="chart"><canvas id="cx"></canvas></div>
-    <div class="scroll"><table><thead><tr><th>계약일</th><th>전용</th><th>층</th><th>거래가</th></tr></thead><tbody id="dRows"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>계약일</th><th>면적 (전용 / 공급)</th><th>층</th><th>거래가</th></tr></thead><tbody id="dRows"></tbody></table></div>
   </section>
-  <p class="mute">통근시간은 법정동 기준 대중교통 대략 추정치입니다. index.html의 COMMUTE 표를 직접 고쳐 쓰세요.</p>
+  <p class="mute">공급평형은 전용면적 × 1.33 기준 추정치입니다(실거래 자료에는 전용면적만 있음). 정확한 공급면적은 네이버 부동산에서 확인하세요.<br>통근시간은 법정동 기준 대중교통 대략 추정치입니다. index.html의 COMMUTE 표를 직접 고쳐 쓰세요.</p>
 </main>
 <script>
 // 발산역까지 대중교통 분(대략). 법정동 앞부분 일치(예: '당산동' → 당산동1가~6가)
@@ -105,13 +106,17 @@ $('#minN').value = localStorage.getItem('minN') ?? '';
 $('#minN').addEventListener('input', () => localStorage.setItem('minN', $('#minN').value));
 // 그래프용 예산 점선 dataset
 const budgetLine = data => isFinite(budget()) ? [{ label: '예산', data, borderColor: '#e08a00', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5, type: 'line', showLine: true }] : [];
+// 실거래 자료엔 전용면적만 있음 → 공급평형은 전용×1.33 추정 (아파트 일반 전용률 약 75%)
+const pyeong = a => a / 3.3058, supplyPy = a => Math.round(a * 1.33 / 3.3058);
+const areaHtml = a => `<b>${a.toFixed(2)}㎡</b> (${pyeong(a).toFixed(1)}평) <span class="mute">/ 공급 ≈${supplyPy(a)}평형</span>`;
+const areaType = a => Math.floor(a); // 84.94와 84.97은 같은 타입
 const keyOf = g => g.gu + '|' + g.dong + '|' + g.apt;
 
 function filtered() {
   const gus = [...document.querySelectorAll('[name=gu]:checked')].map(e => e.value);
   const bands = [...document.querySelectorAll('[name=band]:checked')].map(e => e.value);
   const minBuild = +$('#build').value || 0;
-  return ROWS.filter(r => gus.includes(r.gu) && r.build >= minBuild && (r.area < 66 ? bands.includes('20') : bands.includes('30')));
+  return ROWS.filter(r => gus.includes(r.gu) && r.build >= minBuild && r.area >= 49 && (r.area < 66 ? bands.includes('20') : bands.includes('30')));
 }
 
 function drawTrend(rows) {
@@ -129,12 +134,16 @@ function drawTrend(rows) {
 }
 
 function drawList(rows) {
-  if (!rows.length) { $('#list').innerHTML = '<tr><td colspan="9">조건에 맞는 거래 없음</td></tr>'; return; }
+  if (!rows.length) { $('#list').innerHTML = '<tr><td colspan="10">조건에 맞는 거래 없음</td></tr>'; return; }
   const last = rows.reduce((m, r) => r.date > m ? r.date : m, '');
   const ago = n => { const d = new Date(last); d.setMonth(d.getMonth() - n); return d.toISOString().slice(0, 10); };
   const c6 = ago(6), c12 = ago(12), B = budget();
-  const map = new Map();
-  for (const r of rows) { const k = r.gu + '|' + r.dong + '|' + r.apt; (map.get(k) ?? map.set(k, { ...r, trades: [] }).get(k)).trades.push(r); }
+  const map = new Map(), all = new Map();
+  for (const r of rows) {
+    const c = r.gu + '|' + r.dong + '|' + r.apt, k = c + '|' + areaType(r.area);
+    (all.get(c) ?? all.set(c, []).get(c)).push(r);
+    (map.get(k) ?? map.set(k, { ...r, trades: [], all: all.get(c) }).get(k)).trades.push(r);
+  }
   groups = [];
   for (const g of map.values()) {
     g.trades.sort((a, b) => b.date.localeCompare(a.date));
@@ -143,6 +152,7 @@ function drawList(rows) {
     if (!g.n12 || g.n12 < +$('#minN').value) continue; // 1년간 거래 없는 단지는 시세 판단 불가
     if ($('#favOnly').checked && !(keyOf(g) in FAV)) continue;
     g.stale = !recent.length;
+    g.ar = med(g.trades.map(t => t.area));
     const base = recent.length ? recent : g.trades.slice(0, 3);
     g.price = med(base.map(t => t.price));
     if (g.price > B * 1.1) continue;
@@ -164,36 +174,37 @@ function drawList(rows) {
   for (const g of groups) g.score = 100 * (.4 * (1 - norm(g.min, mLo, mHi)) + .3 * (1 - norm(g.ppa / guPpa[g.gu], vLo, vHi)) + .15 * norm(Math.log(g.n12), nLo, nHi) + .15 * norm(g.build, bLo, bHi));
   groups.sort((a, b) => a.over - b.over || b.score - a.score); // 예산 안 단지가 항상 위
   $('#list').innerHTML = groups.slice(0, 100).map((g, i) => `<tr data-i="${i}"${g.over ? ' class="over"' : ''}>
-    <td>${i < 10 && !g.over ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td>
+    <td>${i < 10 && !g.over ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}</td><td class="area">${areaHtml(g.ar)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td>
     <td${g.stale ? ' title="6개월 내 거래 없음: 최근 3건 기준"' : ''}>${eok(g.price)}${g.stale ? '*' : ''}${g.over ? ` <span class="tag">+${((g.price / B - 1) * 100).toFixed(0)}%</span>` : ''}</td><td class="${g.change > 0 ? 'up' : g.change < 0 ? 'down' : ''}">${g.change == null ? '-' : (g.change * 100).toFixed(1) + '%'}</td>
     <td title="전고점 ${g.peakMonth}">${g.fromPeak > -0.005 ? '신고가권' : (g.fromPeak * 100).toFixed(1) + '%'}</td>
-    <td>${g.n12}</td><td>${g.build || '-'}</td><td>${g.min}분</td></tr>`).join('') || '<tr><td colspan="9">예산 안의 단지 없음</td></tr>';
+    <td>${g.n12}</td><td>${g.build || '-'}</td><td>${g.min}분</td></tr>`).join('') || '<tr><td colspan="10">예산 안의 단지 없음</td></tr>';
 }
 
 function showDetail(i) {
-  const g = cur = groups[i];
+  const g = cur = groups[i], T = g.all.sort((a, b) => b.date.localeCompare(a.date));
   document.querySelectorAll('#list tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.i == i));
   $('#detail').hidden = false;
   $('#dTitle').textContent = `${g.apt} · ${g.gu} ${g.dong}`;
+  $('#dTitle').insertAdjacentHTML('beforeend', ` <span class="mute area">선택: ${areaHtml(g.ar)}</span>`);
   const q = encodeURIComponent(`${g.gu} ${g.dong} ${g.apt}`);
   // 네이버 부동산 모바일 검색: '동 단지명'이 유일하면 단지 상세로 바로 이동, 겹치면 검색 결과 목록
-  $('#dLinks').innerHTML = `<a href="https://m.land.naver.com/search/result/${encodeURIComponent(g.dong + ' ' + g.apt)}" target="_blank" rel="noopener"><b>네이버 부동산 (매물)</b></a> · <a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버 지도</a> · <a href="https://map.kakao.com/?q=${q}" target="_blank" rel="noopener">카카오맵</a> · 거래 ${g.trades.length}건`;
+  $('#dLinks').innerHTML = `<a href="https://m.land.naver.com/search/result/${encodeURIComponent(g.dong + ' ' + g.apt)}" target="_blank" rel="noopener"><b>네이버 부동산 (매물)</b></a> · <a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버 지도</a> · <a href="https://map.kakao.com/?q=${q}" target="_blank" rel="noopener">카카오맵</a> · 거래 ${T.length}건`;
   $('#favBtn').textContent = keyOf(g) in FAV ? '♥ 찜 해제' : '♡ 찜하기';
   $('#memo').value = FAV[keyOf(g)] ?? '';
   // 면적별 요약: 59/84 등 섞여서 생기는 착시 방지
-  const yr = g.trades[0].date.slice(0, 4) - 1 + g.trades[0].date.slice(4), byA = {};
-  for (const t of g.trades) (byA[Math.round(t.area)] ??= []).push(t);
+  const yr = T[0].date.slice(0, 4) - 1 + T[0].date.slice(4), byA = {};
+  for (const t of T) (byA[areaType(t.area)] ??= []).push(t);
   $('#dAreas').innerHTML = Object.entries(byA).sort((a, b) => a[0] - b[0]).map(([a, ts]) => { const y = ts.filter(t => t.date >= yr);
-    return `<tr><td>${a}㎡ (≈${Math.round(a * 1.33 / 3.3058)}평)</td><td>${y.length}</td><td>${y.length ? eok(med(y.map(t => t.price))) : '-'}</td><td>${ts[0].date} ${eok(ts[0].price)}</td></tr>`; }).join('');
+    return `<tr${+a === areaType(g.ar) ? ' class="sel"' : ''}><td class="area">${areaHtml(med(ts.map(t => t.area)))}</td><td>${y.length}</td><td>${y.length ? eok(med(y.map(t => t.price))) : '-'}</td><td>${ts[0].date} ${eok(ts[0].price)}</td></tr>`; }).join('');
   cx?.destroy();
-  const pts = band => g.trades.filter(t => (t.area < 66) === (band === 20)).map(t => ({ x: Date.parse(t.date), y: t.price / 10000, t }));
+  const pts = band => T.filter(t => (t.area < 66) === (band === 20)).map(t => ({ x: Date.parse(t.date), y: t.price / 10000, t }));
   cx = new Chart($('#cx'), { type: 'scatter',
     data: { datasets: [{ label: '20평대', data: pts(20), backgroundColor: '#16a34a' }, { label: '30평대', data: pts(30), backgroundColor: '#2f6fde' },
-      ...budgetLine(g.trades.length ? [{ x: Date.parse(g.trades.at(-1).date), y: budget() / 10000 }, { x: Date.parse(g.trades[0].date), y: budget() / 10000 }] : [])] },
+      ...budgetLine([{ x: Date.parse(T.at(-1).date), y: budget() / 10000 }, { x: Date.parse(T[0].date), y: budget() / 10000 }])] },
     options: { maintainAspectRatio: false,
       scales: { x: { ticks: { callback: v => new Date(v).toISOString().slice(0, 7) } }, y: { ticks: { callback: v => v + '억' } } },
-      plugins: { tooltip: { callbacks: { label: c => c.raw.t ? `${c.raw.t.date} ${c.raw.t.area}㎡ ${c.raw.t.floor}층 ${eok(c.raw.t.price)}` : `예산 ${c.raw.y}억` } } } } });
-  $('#dRows').innerHTML = g.trades.slice(0, 30).map(t => `<tr><td>${t.date}</td><td>${t.area}㎡</td><td>${t.floor}</td><td>${eok(t.price)}</td></tr>`).join('');
+      plugins: { tooltip: { callbacks: { label: c => c.raw.t ? `${c.raw.t.date} ${c.raw.t.area}㎡(공급≈${supplyPy(c.raw.t.area)}평형) ${c.raw.t.floor}층 ${eok(c.raw.t.price)}` : `예산 ${c.raw.y}억` } } } } });
+  $('#dRows').innerHTML = T.slice(0, 30).map(t => `<tr${areaType(t.area) === areaType(g.ar) ? '' : ' class="mute"'}><td>${t.date}</td><td class="area">${areaHtml(t.area)}</td><td>${t.floor}</td><td>${eok(t.price)}</td></tr>`).join('');
   $('#detail').scrollIntoView({ behavior: 'smooth' });
 }
 
@@ -217,7 +228,7 @@ fetch('data.json').then(r => r.json()).then(d => {
     try { await navigator.clipboard.writeText(url); alert(`찜 ${Object.keys(FAV).length}곳 링크를 복사했어요. 카톡으로 보내면 상대 기기에 합쳐져요.`); } catch { prompt('이 링크를 복사하세요', url); } });
   $('#list').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr) showDetail(+tr.dataset.i); });
   render();
-}).catch(e => { $('#list').innerHTML = `<tr><td colspan="9">data.json 로드 실패: ${esc(e.message)}</td></tr>`; });
+}).catch(e => { $('#list').innerHTML = `<tr><td colspan="10">data.json 로드 실패: ${esc(e.message)}</td></tr>`; });
 </script>
 </body>
 </html>
