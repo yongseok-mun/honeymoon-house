@@ -49,6 +49,7 @@
     </fieldset>
     <fieldset><legend>예산</legend><input type="number" id="budget" step="0.5" value="10" placeholder="제한없음">억 <span class="mute">(+10%까지 흐리게)</span></fieldset>
     <fieldset><legend>준공</legend><input type="number" id="build" placeholder="1990">년 이후</fieldset>
+    <fieldset><legend>1년 거래</legend><input type="number" id="minN" min="0" placeholder="0">건 이상 <span class="mute">(소규모 단지 제외용)</span></fieldset>
     <fieldset><label><input type="checkbox" id="favOnly">♥ 찜만</label><button id="share" type="button">찜 공유 링크 복사</button></fieldset>
   </div>
 
@@ -100,6 +101,8 @@ const saveFav = () => localStorage.setItem('fav', JSON.stringify(FAV));
 const budget = () => +$('#budget').value * 10000 || Infinity;
 $('#budget').value = localStorage.getItem('budget') ?? 10;
 $('#budget').addEventListener('input', () => localStorage.setItem('budget', $('#budget').value));
+$('#minN').value = localStorage.getItem('minN') ?? '';
+$('#minN').addEventListener('input', () => localStorage.setItem('minN', $('#minN').value));
 // 그래프용 예산 점선 dataset
 const budgetLine = data => isFinite(budget()) ? [{ label: '예산', data, borderColor: '#e08a00', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5, type: 'line', showLine: true }] : [];
 const keyOf = g => g.gu + '|' + g.dong + '|' + g.apt;
@@ -137,7 +140,7 @@ function drawList(rows) {
     g.trades.sort((a, b) => b.date.localeCompare(a.date));
     const recent = g.trades.filter(t => t.date >= c6), prev = g.trades.filter(t => t.date >= c12 && t.date < c6);
     g.n12 = recent.length + prev.length;
-    if (!g.n12) continue; // 1년간 거래 없는 단지는 시세 판단 불가
+    if (!g.n12 || g.n12 < +$('#minN').value) continue; // 1년간 거래 없는 단지는 시세 판단 불가
     if ($('#favOnly').checked && !(keyOf(g) in FAV)) continue;
     g.stale = !recent.length;
     const base = recent.length ? recent : g.trades.slice(0, 3);
