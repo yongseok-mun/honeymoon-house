@@ -12,6 +12,7 @@ MONTHS = 60  # 2021~22 전고점 포함
 MIN_AR, MAX_AR = 45, 105  # 전용㎡. 20평대(59㎡)~30평대(84㎡, 99㎡) 포함
 LIST_URL = "https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4"  # 공동주택 단지 목록
 INFO_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5"  # 공동주택 기본정보(세대수)
+DTL_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusDtlInfoV5"  # 상세정보(주차·역·학교)
 CACHE = "kapt_cache.json"  # 세대수는 거의 안 바뀌니 단지코드별로 캐시, 새 단지만 조회
 COLS = ["gu", "dong", "apt", "area", "price", "date", "floor", "build", "direct"]  # direct: 1=직거래
 
@@ -112,15 +113,15 @@ def fuzzy(cands, apt):
 
 
 def match(lots, cache):
-    """실거래 단지 {(구,동,단지명): 지번} ↔ K-apt 단지. 지번 → 동+정규화 이름 → 동 안에서 느슨한 이름."""
+    """실거래 단지 {(구,동,단지명): 지번} → {"구|동|단지명": K-apt 단지코드}. 지번 → 동+정규화 이름 → 동 안에서 느슨한 이름."""
     by_lot, by_name, by_dong, by_gu = {}, {}, {}, {}
-    for v in cache.values():
+    for c, v in cache.items():
         lot = addr_lot(v["addr"])
         if lot:
-            by_lot[(v["gu"], *lot)] = v["hh"]
-            by_name[(v["gu"], lot[0], norm(v["name"]))] = v["hh"]
-            by_dong.setdefault((v["gu"], lot[0]), []).append((norm(v["name"]), v["hh"]))
-        by_gu.setdefault((v["gu"], norm(v["name"])), []).append(v["hh"])
+            by_lot[(v["gu"], *lot)] = c
+            by_name[(v["gu"], lot[0], norm(v["name"]))] = c
+            by_dong.setdefault((v["gu"], lot[0]), []).append((norm(v["name"]), c))
+        by_gu.setdefault((v["gu"], norm(v["name"])), []).append(c)
     out = {}
     for (gu, dong, apt), jb in lots.items():
         hh = by_lot.get((gu, dong, jb)) or by_name.get((gu, dong, norm(apt))) or fuzzy(by_dong.get((gu, dong), []), apt)
@@ -130,6 +131,23 @@ def match(lots, cache):
         if hh:
             out[f"{gu}|{dong}|{apt}"] = hh
     return out
+
+
+def num(x):
+    try:
+        return int(float(x or 0))
+    except ValueError:
+        return 0
+
+
+def detail(body):
+    """상세정보 → 주차(지상 pk_g, 지하 pk_u)·지하철·버스·학교·전기차충전기. 비어 있으면 빈 문자열/0."""
+    i = body.get("item") or as_list(body.get("items"))[0]
+    s = lambda k: (i.get(k) or "").strip()
+    return {"pk": num(i.get("kaptdPcnt")) + num(i.get("kaptdPcntu")), "pku": num(i.get("kaptdPcntu")),
+            "sub": " ".join(filter(None, [s("subwayLine"), s("subwayStation")])), "subt": s("kaptdWtimesub"),
+            "bust": s("kaptdWtimebus"), "edu": s("educationFacility"),
+            "ev": num(i.get("groundElChargerCnt")) + num(i.get("undergroundElChargerCnt"))}
 
 
 def households(key, lots):
@@ -143,14 +161,16 @@ def households(key, lots):
                 b = jbody(http(LIST_URL, {"serviceKey": key, "sigunguCode": lawd, "pageNo": page, "numOfRows": 1000}))
                 for it in as_list(b.get("items")):
                     c = it["kaptCode"]
-                    if c in cache:
+                    if c in cache and "pk" in cache[c]:
                         continue
                     for attempt in range(2):  # 단지별 04 오류가 간헐적으로 남 → 한 번 쉬고 재시도, 그래도 안 되면 다음 실행 때
                         try:
-                            ib = jbody(http(INFO_URL, {"serviceKey": key, "kaptCode": c}))
-                            info = ib.get("item") or as_list(ib.get("items"))[0]
-                            cache[c] = {"gu": gu, "name": info.get("kaptName") or it.get("kaptName", ""),
-                                        "addr": info.get("kaptAddr", ""), "hh": int(float(info.get("kaptdaCnt") or 0))}  # 182.0 처럼 실수로 옴
+                            if c not in cache:
+                                ib = jbody(http(INFO_URL, {"serviceKey": key, "kaptCode": c}))
+                                info = ib.get("item") or as_list(ib.get("items"))[0]
+                                cache[c] = {"gu": gu, "name": info.get("kaptName") or it.get("kaptName", ""),
+                                            "addr": info.get("kaptAddr", ""), "hh": int(float(info.get("kaptdaCnt") or 0))}  # 182.0 처럼 실수로 옴
+                            cache[c].update(detail(jbody(http(DTL_URL, {"serviceKey": key, "kaptCode": c}))))
                             fails = 0
                             break
                         except (RuntimeError, KeyError, ValueError, IndexError):
@@ -184,11 +204,14 @@ def main():
                     break
                 page += 1
         print(gu, "done", len(rows), file=sys.stderr)
-    hh = households(key, lots)
-    print("세대수 매칭", len(hh), "/", len(lots), file=sys.stderr)
+    codes = households(key, lots)
+    cache = json.load(open(CACHE))
+    hh = {k: cache[c]["hh"] for k, c in codes.items() if cache[c]["hh"]}
+    info = {k: {f: cache[c][f] for f in ("pk", "pku", "sub", "subt", "bust", "edu", "ev")} for k, c in codes.items() if "pk" in cache[c]}
+    print("세대수 매칭", len(hh), "상세정보", len(info), "/", len(lots), file=sys.stderr)
     with open("data.json.tmp", "w") as f:
         json.dump({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
-                   "cols": COLS, "rows": rows, "hh": hh}, f, ensure_ascii=False, separators=(",", ":"))
+                   "cols": COLS, "rows": rows, "hh": hh, "info": info}, f, ensure_ascii=False, separators=(",", ":"))
     os.replace("data.json.tmp", "data.json")  # 쓰다 실패해도 잘린 파일이 남지 않게
 
 

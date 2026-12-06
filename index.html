@@ -15,6 +15,7 @@
   .mute { color:var(--mute); font-size:13px }
   .filters { display:flex; flex-wrap:wrap; gap:8px 20px; padding:12px 0; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2 }
   .filters fieldset { border:0; padding:0; margin:0; display:flex; gap:10px; align-items:center }
+  .dinfo { margin:8px 0; font-size:14px; line-height:1.8 } .dinfo b { display:inline-block; min-width:64px; color:var(--mute); font-weight:500 }
   .more-f summary { cursor:pointer; font-weight:600; font-size:13px }
   .more-f[open] > div { display:flex; flex-wrap:wrap; gap:8px 20px; margin-top:8px }
   .filters legend { float:left; margin-right:6px; font-weight:600; font-size:13px }
@@ -31,8 +32,17 @@
   .star { color:#e0a100 } .area b { font-weight:600 } .area .mute { font-size:12px } tr.over { opacity:.5 } .tag { font-size:11px; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, #e08a00 20%, transparent); color:#c07000 } .fav { color:#e0245e }
   button { font:inherit; font-size:13px; padding:3px 10px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; cursor:pointer }
   textarea { width:100%; min-height:60px; font:inherit; padding:6px; background:transparent; color:inherit; border:1px solid var(--line); border-radius:6px } .up { color:#d63b3b } .down { color:#2f6fde }
-  #detail { scroll-margin-top:70px }
-  @media (max-width:700px) { .filters { position:static } #detail { scroll-margin-top:0 }
+  dialog#detail { width:min(900px, 100vw); max-width:100vw; max-height:90vh; padding:0 16px 16px; border:0; border-radius:14px; background:var(--bg); color:var(--fg) }
+  dialog#detail::backdrop { background:rgba(0,0,0,.45) }
+  .dhead { position:sticky; top:0; z-index:3; background:var(--bg); display:flex; gap:10px; justify-content:space-between; align-items:flex-start; padding:14px 0 6px; border-bottom:1px solid var(--line) }
+  .dhead h2 { margin:0 } .close { font-size:15px; padding:4px 12px; flex:none }
+  .why { white-space:normal; font-size:12px; color:#16a34a; font-weight:400 }
+  .terms { font-size:13px; color:var(--mute); margin:4px 0 8px } .terms summary { cursor:pointer } .terms dl { margin:6px 0 } .terms dt { font-weight:600; color:var(--fg) } .terms dd { margin:0 0 6px }
+  #favOnlyL { font-weight:600; color:#e0245e }
+  @media (max-width:700px) { .filters { position:static }
+    dialog#detail { margin:auto auto 0; border-radius:14px 14px 0 0; padding:0 12px 16px }
+    #detail table { font-size:12px } #detail th, #detail td { padding:5px 4px; white-space:normal }
+    #list td[data-l]::before { font-size:12px; font-weight:400 }
     /* 폰: 추천 표를 카드형으로 (1줄 단지·가격, 2줄 면적, 3줄 나머지) */
     .scroll:has(#list) thead { display:none }
     #list tr { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 12px; padding:12px 4px; border-bottom:1px solid var(--line) }
@@ -68,39 +78,49 @@
       <label><input type="checkbox" name="band" value="30" checked>30평대 <span class="mute">(전용 66~105㎡ · 공급 ≈27~42평형)</span></label>
     </fieldset>
     <fieldset><legend>예산</legend><input type="number" id="budget" step="0.5" value="10" placeholder="제한없음">억 <span class="mute">(+10%까지 흐리게)</span></fieldset>
-    <details id="moreF" class="more-f"><summary>상세 필터 (준공 · 세대수 · 거래량)</summary><div>
+    <details id="moreF" class="more-f"><summary>상세 필터 <span id="fSum" class="mute"></span></summary><div>
     <fieldset><legend>준공</legend><input type="number" id="build" placeholder="1990">년 이후</fieldset>
     <fieldset><legend>세대수</legend><select id="size"><option value="0">전체</option><option value="100">100세대 이상</option><option value="200">200세대 이상</option><option value="300">300세대 이상</option><option value="500">500세대 이상</option><option value="700">700세대 이상</option><option value="1000">1,000세대 이상 (대단지)</option><option value="2000">2,000세대 이상</option><option value="3000">3,000세대 이상</option></select></fieldset>
+    <fieldset><legend>세대당 주차</legend><select id="park"><option value="0">전체</option><option value="0.8">0.8대 이상</option><option value="1">1대 이상</option><option value="1.2">1.2대 이상</option><option value="1.5">1.5대 이상</option></select></fieldset>
     <fieldset><legend>거래</legend><label><input type="checkbox" id="noDirect" checked>직거래 제외 <span class="mute">(가족 간 저가 거래 등)</span></label>
       <label><input type="checkbox" id="noLow">저층(1~3층) 제외</label></fieldset>
     <fieldset><legend>1년 거래</legend><input type="number" id="minN" min="0" placeholder="0">건 이상 <span class="mute">(소규모 단지 제외용)</span></fieldset>
     </div></details>
-    <fieldset><label><input type="checkbox" id="favOnly">♥ 찜만</label><button id="share" type="button">찜 공유 링크 복사</button></fieldset>
+    <fieldset><label id="favOnlyL"><input type="checkbox" id="favOnly">♥ 찜 모아보기 <span id="favN"></span></label><button id="share" type="button">찜 공유 링크 복사</button></fieldset>
   </div>
 
   <div class="kpis" id="kpi"></div>
+
+  <h2>임장 추천 (단지 × 면적별) <select id="sort"><option value="score">추천 점수순</option><option value="price">가격 낮은순</option><option value="peak">전고점 대비 많이 빠진순</option><option value="hh">세대수 많은순</option><option value="park">주차 넉넉한순</option><option value="n12">거래 많은순</option><option value="build">신축순</option></select></h2>
+  <div class="mute">예산 안 점수 상위 10곳에 ★ · 예산 +10% 이내는 흐리게(협상 여지) · 행을 누르면 상세</div>
+  <details class="terms"><summary>용어 설명</summary><dl>
+    <dt>점수</dt><dd>같은 구 평균보다 ㎡당 얼마나 싼지 50% + 최근 1년 거래량 25% + 준공연도 25%. 통근시간은 점수에 안 넣고 참고로만 표시.</dd>
+    <dt>가격 (6개월 중위)</dt><dd>최근 6개월 거래가를 줄 세운 가운데 값. 한두 건 튀는 거래에 덜 흔들림. 오르는 장에서는 실제 호가보다 낮게 보일 수 있어 '최근' 거래가를 같이 표시.</dd>
+    <dt>6개월 변동</dt><dd>최근 6개월 중위가 ÷ 그 전 6개월 중위가.</dd>
+    <dt>전고점 대비</dt><dd>지난 5년 중 ㎡당 가격이 가장 높았던 달과 비교해 지금 얼마나 낮은지. '신고가권' = 거의 최고가.</dd>
+    <dt>공급평형</dt><dd>흔히 말하는 '34평' 같은 평형. 실거래 자료엔 전용면적만 있어 전용 × 1.33으로 추정.</dd>
+    <dt>3개월 이동 중위</dt><dd>추이 그래프의 각 달 값 = 그 달 포함 최근 3개월 거래의 중위가. 거래가 적은 달의 출렁임을 줄임.</dd>
+  </dl></details>
+  <div class="scroll"><table>
+    <thead><tr><th>점수</th><th>단지</th><th>면적 (공급평형 · 전용)</th><th>구·동</th><th>세대수</th><th>가격 (6개월 중위)</th><th>6개월 변동</th><th>전고점 대비</th><th>1년 거래</th><th>준공</th><th>통근(추정)</th></tr></thead>
+    <tbody id="list"><tr><td colspan="11">실거래 데이터 불러오는 중… (처음엔 몇 초 걸려요)</td></tr></tbody>
+  </table></div>
+  <p><button id="more" type="button" hidden></button></p>
 
   <h2>구별 시세 추이 <select id="tband"><option value="30">30평대 (84㎡급)</option><option value="20">20평대 (59㎡급)</option></select></h2>
   <div class="mute">3개월 이동 중위가 · 점선 = 최근 2개월(신고기한 30일이라 아직 집계 중)</div>
   <div class="chart"><canvas id="trend"></canvas></div>
 
-  <h2>임장 추천 (단지 × 면적별) <select id="sort"><option value="score">추천 점수순</option><option value="price">가격 낮은순</option><option value="peak">전고점 대비 많이 빠진순</option><option value="hh">세대수 많은순</option><option value="n12">거래 많은순</option><option value="build">신축순</option></select></h2>
-  <div class="mute">예산 이하 단지만 ★ 추천 대상, 예산 +10% 이내는 협상 여지로 흐리게 표시. 점수 = 구 평균 대비 ㎡당 가격(쌀수록↑) 50% + 최근 1년 거래량 25% + 연식 25% (통근시간은 참고용 표시만). ★ = 상위 10곳. 행을 누르면 상세.</div>
-  <div class="scroll"><table>
-    <thead><tr><th>점수</th><th>단지</th><th>면적 (전용 / 공급)</th><th>구·동</th><th>세대수</th><th>최근6개월 중위</th><th>6개월 변동</th><th>전고점 대비</th><th>1년 거래</th><th>준공</th><th>통근(추정)</th></tr></thead>
-    <tbody id="list"></tbody>
-  </table></div>
-  <p><button id="more" type="button" hidden></button></p>
 
-  <section id="detail" hidden>
-    <h2 id="dTitle"></h2>
-    <div class="mute" id="dLinks"></div>
+  <dialog id="detail">
+    <div class="dhead"><div><h2 id="dTitle"></h2><div class="mute" id="dLinks"></div></div><button class="close" id="dClose" type="button">닫기 ✕</button></div>
+    <div id="dInfo" class="dinfo"></div>
+    <div class="scroll"><table><thead><tr><th>면적 (공급평형 · 전용)</th><th>1년 거래</th><th>1년 중위</th><th>최근 거래</th></tr></thead><tbody id="dAreas"></tbody></table></div>
     <p><button id="favBtn" type="button"></button></p>
-    <textarea id="memo" placeholder="임장 메모 (이 기기에 저장 · 공유 링크로 상대에게 전달)"></textarea>
-    <div class="scroll"><table><thead><tr><th>면적 (전용 / 공급)</th><th>1년 거래</th><th>1년 중위</th><th>최근 거래</th></tr></thead><tbody id="dAreas"></tbody></table></div>
+    <textarea id="memo" placeholder="임장 메모 (이 기기에 저장 · 찜 공유 링크로 상대에게 전달, 보낸 사람 이름이 붙어요)"></textarea>
     <div class="chart"><canvas id="cx"></canvas></div>
-    <div class="scroll"><table><thead><tr><th>계약일</th><th>면적 (전용 / 공급)</th><th>층</th><th>거래가</th></tr></thead><tbody id="dRows"></tbody></table></div>
-  </section>
+    <div class="scroll"><table><thead><tr><th>계약일</th><th>면적 (공급평형 · 전용)</th><th>층</th><th>거래가</th></tr></thead><tbody id="dRows"></tbody></table></div>
+  </dialog>
   <p class="mute">공급평형은 전용면적 × 1.33 기준 추정치입니다(실거래 자료에는 전용면적만 있음). 정확한 공급면적은 네이버 부동산에서 확인하세요.<br>통근시간은 법정동 기준 대중교통 대략 추정치입니다. index.html의 COMMUTE 표를 직접 고쳐 쓰세요.</p>
 </main>
 <script>
@@ -122,7 +142,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '
 const commute = (gu, dong) => { const t = COMMUTE[gu] || {}; const k = Object.keys(t).filter(k => dong.startsWith(k)).sort((a, b) => b.length - a.length)[0]; return k ? t[k] : DEFAULT_MIN; };
 const norm = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 0.5;
 
-let HH = {}, ROWS = [], trend, cx, groups = [], cur;
+let HH = {}, INFO = {}, ROWS = [], trend, cx, groups = [], cur;
 // 찜·메모: { "구|동|단지": "메모" } 를 이 기기 localStorage에 저장, 공유는 URL #fav= 로 주고받아 합침
 // shortcut: 기기 간 자동 동기화 없음(링크로 수동 병합), 불편해지면 공유 저장소(시트 등)로 교체
 const FAV = JSON.parse(localStorage.getItem('fav') || '{}');
@@ -133,6 +153,8 @@ $('#budget').addEventListener('input', () => localStorage.setItem('budget', $('#
 $('#minN').value = localStorage.getItem('minN') ?? '5'; // 기본: 소규모(거래 드문) 단지 제외
 $('#size').value = localStorage.getItem('size') ?? '0';
 $('#size').addEventListener('input', () => localStorage.setItem('size', $('#size').value));
+$('#park').value = localStorage.getItem('park') ?? '0';
+$('#park').addEventListener('input', () => localStorage.setItem('park', $('#park').value));
 // 세대수: 공동주택관리정보(K-apt) 매칭. 미등록은 대개 의무관리 대상 아닌 소규모 단지
 const hhHtml = n => n ? `${n.toLocaleString()}세대 ${n >= 1000 ? '<span class="big">대단지</span>' : n < 300 ? '<span class="small">소형</span>' : ''}`
   : '<span class="small" title="공동주택관리정보 미등록·미매칭 (대개 소규모)">-</span>';
@@ -141,14 +163,14 @@ $('#minN').addEventListener('input', () => localStorage.setItem('minN', $('#minN
 const budgetLine = data => isFinite(budget()) ? [{ label: '예산', data, borderColor: '#e08a00', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5, type: 'line', showLine: true }] : [];
 // 실거래 자료엔 전용면적만 있음 → 공급평형은 전용×1.33 추정 (아파트 일반 전용률 약 75%)
 const pyeong = a => a / 3.3058, supplyPy = a => Math.round(a * 1.33 / 3.3058);
-const areaHtml = a => `<b>${a.toFixed(2)}㎡</b> (${pyeong(a).toFixed(1)}평) <span class="mute">/ 공급 ≈${supplyPy(a)}평형</span>`;
+const areaHtml = a => `<b>${supplyPy(a)}평형</b> <span class="mute">· 전용 ${a.toFixed(2)}㎡ (${pyeong(a).toFixed(1)}평)</span>`;
 const areaType = a => Math.floor(a); // 84.94와 84.97은 같은 타입
 const keyOf = g => g.gu + '|' + g.dong + '|' + g.apt;
 
 function filtered() {
   const gus = [...document.querySelectorAll('[name=gu]:checked')].map(e => e.value);
   const bands = [...document.querySelectorAll('[name=band]:checked')].map(e => e.value);
-  const minBuild = +$('#build').value || 0;
+  const minBuild = $('#favOnly').checked ? 0 : +$('#build').value || 0; // 찜 모아보기는 준공 조건 무시
   const noD = $('#noDirect').checked, noL = $('#noLow').checked;
   return ROWS.filter(r => !(noD && r.direct) && !(noL && r.floor <= 3) && gus.includes(r.gu) && r.build >= minBuild && r.area >= 49 && (r.area < 66 ? bands.includes('20') : bands.includes('30')));
 }
@@ -192,15 +214,19 @@ function drawList(rows) {
     g.trades.sort((a, b) => b.date.localeCompare(a.date));
     const recent = g.trades.filter(t => t.date >= c6), prev = g.trades.filter(t => t.date >= c12 && t.date < c6);
     g.n12 = recent.length + prev.length;
-    if (!g.n12 || g.n12 < +$('#minN').value) continue; // 1년간 거래 없는 단지는 시세 판단 불가
-    if ($('#favOnly').checked && !(keyOf(g) in FAV)) continue;
+    const favMode = $('#favOnly').checked; // 찜 모아보기: 찜한 단지는 세부 조건과 상관없이 다 보여줌
+    if (favMode ? !(keyOf(g) in FAV) : !g.n12 || g.n12 < +$('#minN').value) continue; // 1년간 거래 없는 단지는 시세 판단 불가
     g.hh = HH[keyOf(g)];
-    if (+$('#size').value && !(g.hh >= +$('#size').value)) continue;
+    if (!favMode && +$('#size').value && !(g.hh >= +$('#size').value)) continue;
+    g.info = INFO[keyOf(g)];
+    g.ppk = g.info && g.hh && g.info.pk ? g.info.pk / g.hh : null; // 세대당 주차대수
+    if (!favMode && +$('#park').value && !(g.ppk >= +$('#park').value)) continue;
     g.stale = !recent.length;
     g.ar = med(g.trades.map(t => t.area));
     const base = recent.length ? recent : g.trades.slice(0, 3);
+    g.latest = g.trades[0];
     g.price = med(base.map(t => t.price));
-    if (g.price > B * 1.1) continue;
+    if (!favMode && g.price > B * 1.1) continue;
     g.over = g.price > B;
     g.ppa = med(base.map(t => t.price / t.area));
     g.change = recent.length && prev.length ? g.price / med(prev.map(t => t.price)) - 1 : null;
@@ -216,6 +242,7 @@ function drawList(rows) {
   for (const gu of new Set(groups.map(g => g.gu))) guPpa[gu] = med(groups.filter(g => g.gu === gu).map(g => g.ppa));
   const rng = f => [Math.min(...groups.map(f)), Math.max(...groups.map(f))];
   const [vLo, vHi] = rng(g => g.ppa / guPpa[g.gu]), [nLo, nHi] = rng(g => Math.log(g.n12)), [bLo, bHi] = rng(g => g.build);
+  for (const g of groups) g.rel = g.ppa / guPpa[g.gu] - 1;
   for (const g of groups) g.score = 100 * (.5 * (1 - norm(g.ppa / guPpa[g.gu], vLo, vHi)) + .25 * norm(Math.log(g.n12), nLo, nHi) + .25 * norm(g.build, bLo, bHi));
   groups.sort((a, b) => a.over - b.over || b.score - a.score);
   groups.forEach((g, i) => g.star = i < 10 && !g.over); // ★는 정렬과 무관하게 점수 상위 10곳
@@ -223,8 +250,12 @@ function drawList(rows) {
   SHOW = 20; renderList();
 }
 
+// 카드 한 줄 요약: 점수에 들어간 이유 + 전고점
+const why = g => [g.rel <= -0.03 ? `${g.gu.replace('구', '')} 평균보다 ㎡당 ${Math.round(-g.rel * 100)}% 쌈` : g.rel >= 0.03 ? `${g.gu.replace('구', '')} 평균보다 ㎡당 ${Math.round(g.rel * 100)}% 비쌈` : `${g.gu.replace('구', '')} 평균 수준`,
+  g.n12 >= 15 ? `1년 ${g.n12}건 거래 활발` : g.n12 <= 3 ? '거래 드묾' : '', g.build >= 2010 ? `${g.build}년 신축급` : g.build && g.build < 1995 ? `${g.build}년 구축` : '',
+  g.fromPeak <= -0.1 ? `전고점보다 ${Math.round(-g.fromPeak * 100)}% 낮음` : ''].filter(Boolean).join(' · ');
 const SORTS = { score: (a, b) => b.score - a.score, price: (a, b) => a.price - b.price, peak: (a, b) => a.fromPeak - b.fromPeak,
-  hh: (a, b) => (b.hh || 0) - (a.hh || 0), n12: (a, b) => b.n12 - a.n12, build: (a, b) => b.build - a.build };
+  hh: (a, b) => (b.hh || 0) - (a.hh || 0), park: (a, b) => (b.ppk || 0) - (a.ppk || 0), n12: (a, b) => b.n12 - a.n12, build: (a, b) => b.build - a.build };
 let SHOW = 20;
 function renderList() {
   const B = budget();
@@ -232,8 +263,8 @@ function renderList() {
   const left = groups.length - SHOW;
   $('#more').hidden = left <= 0; $('#more').textContent = `더 보기 (${left}곳 남음)`;
   $('#list').innerHTML = groups.slice(0, SHOW).map((g, i) => `<tr data-i="${i}"${g.over ? ' class="over"' : ''}>
-    <td data-l="점수">${g.star ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}</td><td class="area">${areaHtml(g.ar)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td><td>${hhHtml(g.hh)}</td>
-    <td${g.stale ? ' title="6개월 내 거래 없음: 최근 3건 기준"' : ''}>${eok(g.price)}${g.stale ? '*' : ''}${g.over ? ` <span class="tag">+${((g.price / B - 1) * 100).toFixed(0)}%</span>` : ''}</td><td data-l="6개월" class="${g.change > 0 ? 'up' : g.change < 0 ? 'down' : ''}">${g.change == null ? '-' : (g.change * 100).toFixed(1) + '%'}</td>
+    <td data-l="점수">${g.star ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}<div class="why">${why(g)}</div></td><td class="area">${areaHtml(g.ar)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td><td>${hhHtml(g.hh)}${g.ppk ? ` <span class="small">· 주차 ${g.ppk.toFixed(2)}대</span>` : ''}</td>
+    <td data-l="${g.stale ? '최근 3건 중위' : '6개월 중위'}">${eok(g.price)}${g.over ? ` <span class="tag">예산 +${((g.price / B - 1) * 100).toFixed(0)}%</span>` : ''}<div class="small">최근 ${eok(g.latest.price)} · ${g.latest.date.slice(2).replace(/-/g, '.')}</div></td><td data-l="6개월" class="${g.change > 0 ? 'up' : g.change < 0 ? 'down' : ''}">${g.change == null ? '-' : (g.change * 100).toFixed(1) + '%'}</td>
     <td data-l="전고점" title="전고점 ${g.peakMonth}">${g.fromPeak > -0.005 ? '신고가권' : (g.fromPeak * 100).toFixed(1) + '%'}</td>
     <td data-l="1년 거래">${g.n12}건</td><td data-l="준공">${g.build || '-'}</td><td data-l="통근">${g.min}분</td></tr>`).join('') || '<tr><td colspan="11">예산 안의 단지 없음</td></tr>';
 }
@@ -241,12 +272,24 @@ function renderList() {
 function showDetail(i) {
   const g = cur = groups[i], T = g.all.sort((a, b) => b.date.localeCompare(a.date));
   document.querySelectorAll('#list tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.i == i));
-  $('#detail').hidden = false;
   $('#dTitle').textContent = `${g.apt} · ${g.gu} ${g.dong}`;
-  $('#dTitle').insertAdjacentHTML('beforeend', ` <span class="mute area">${g.hh ? g.hh.toLocaleString() + '세대 · ' : ''}선택: ${areaHtml(g.ar)}</span>`);
+  $('#dTitle').insertAdjacentHTML('beforeend', `<div class="mute area" style="font-size:13px;font-weight:400">${g.hh ? g.hh.toLocaleString() + '세대 · ' : ''}선택: ${areaHtml(g.ar)}</div>`);
+  if (!$('#detail').open) $('#detail').showModal(); // 그래프 크기 계산 전에 열어둠
+  $('#detail').scrollTop = 0;
   const q = encodeURIComponent(`${g.gu} ${g.dong} ${g.apt}`);
   // 네이버 부동산 모바일 검색: '동 단지명'이 유일하면 단지 상세로 바로 이동, 겹치면 검색 결과 목록
   $('#dLinks').innerHTML = `<a href="https://m.land.naver.com/search/result/${encodeURIComponent(g.dong + ' ' + g.apt)}" target="_blank" rel="noopener"><b>네이버 부동산 (매물)</b></a> · <a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버 지도</a> · <a href="https://map.kakao.com/?q=${q}" target="_blank" rel="noopener">카카오맵</a> · 거래 ${T.length}건`;
+  const f = g.info;
+  $('#dInfo').innerHTML = f ? [
+    g.hh && `<b>세대수</b>${g.hh.toLocaleString()}세대`,
+    f.pk && `<b>주차</b>${f.pk.toLocaleString()}대${g.ppk ? ` (세대당 ${g.ppk.toFixed(2)}대)` : ''} · 지하 ${Math.round(f.pku / f.pk * 100)}%${f.pku === f.pk ? ' · 지상 주차 없음' : ''}`,
+    f.sub && `<b>지하철</b>${esc(f.sub)}${f.subt ? ` · 도보 ${esc(f.subt)}` : ''}`,
+    f.bust && `<b>버스</b>정류장 ${esc(f.bust)}`,
+    f.edu && `<b>학교</b>${esc(f.edu)}`,
+    f.ev && `<b>전기차</b>충전기 ${f.ev}대`,
+  ].filter(Boolean).join('<br>') + '<div class="mute">출처: 공동주택관리정보(K-apt) · 주차장 상태(층고·엘리베이터 연결 등)는 공공데이터에 없음</div>'
+    : g.hh ? `<b>세대수</b>${g.hh.toLocaleString()}세대<div class="mute">주차·역 정보는 아직 수집 전 (다음 자동 업데이트 때 채워짐)</div>`
+    : '<span class="mute">공동주택관리정보 미등록 단지 (주차·역 정보 없음)</span>';
   $('#favBtn').textContent = keyOf(g) in FAV ? '♥ 찜 해제' : '♡ 찜하기';
   $('#memo').value = FAV[keyOf(g)] ?? '';
   // 면적별 요약: 59/84 등 섞여서 생기는 착시 방지
@@ -263,32 +306,45 @@ function showDetail(i) {
       scales: { x: { ticks: { callback: v => new Date(v).toISOString().slice(0, 7) } }, y: { ticks: { callback: v => v + '억' } } },
       plugins: { tooltip: { callbacks: { label: c => c.raw.t ? `${c.raw.t.date} ${c.raw.t.area}㎡(공급≈${supplyPy(c.raw.t.area)}평형) ${c.raw.t.floor}층 ${eok(c.raw.t.price)}` : `예산 ${c.raw.y}억` } } } } });
   $('#dRows').innerHTML = T.slice(0, 30).map(t => `<tr${areaType(t.area) === areaType(g.ar) ? '' : ' class="mute"'}><td>${t.date}</td><td class="area">${areaHtml(t.area)}</td><td>${t.floor}</td><td>${eok(t.price)}</td></tr>`).join('');
-  $('#detail').scrollIntoView({ behavior: 'smooth' });
 }
 
-function render() { const rows = filtered(); drawTrend(); drawList(rows); $('#detail').hidden = true; }
+// 접힌 상세 필터에도 켜진 조건이 보이게
+function filterSum() {
+  const v = id => +$(id).value;
+  $('#fSum').textContent = [v('#build') && `${v('#build')}년↑`, v('#size') && `${v('#size').toLocaleString()}세대↑`, v('#park') && `주차 ${v('#park')}대↑`,
+    $('#noDirect').checked && '직거래 제외', $('#noLow').checked && '저층 제외', v('#minN') && `1년 ${v('#minN')}건↑`].filter(Boolean).join(' · ') || '(조건 없음)';
+  $('#favN').textContent = `(${Object.keys(FAV).length})`;
+}
+function render() { const rows = filtered(); filterSum(); drawTrend(); drawList(rows); $('#detail').close(); }
 
-if (location.hash.startsWith('#fav=')) {
+// 메모 합치기: '---'로 나뉜 조각 중 내게 없는 것만 [보낸사람] 붙여 추가 (주고받아도 중복·이중 이름 안 생김)
+const mergeMemo = (mine, inc, by) => inc.split('\n---\n').reduce((acc, part) => !part.trim() || acc.includes(part.replace(/^\[[^\]]*\] /, '')) ? acc
+  : (acc ? acc + '\n---\n' : '') + (part.startsWith('[') || !by ? part : `[${by}] ${part}`), mine);
+if (location.hash.startsWith('#fav=') || location.hash.startsWith('#by=')) {
   try {
-    const inc = JSON.parse(decodeURIComponent(location.hash.slice(5)));
-    for (const [k, m] of Object.entries(inc)) if (typeof m === 'string') FAV[k] = FAV[k] && FAV[k] !== m && !FAV[k].includes(m) ? FAV[k] + '\n---\n' + m : FAV[k] || m;
-    saveFav(); alert(`공유받은 찜 ${Object.keys(inc).length}곳을 합쳤어요.`);
+    const h = new URLSearchParams(location.hash.slice(1)), inc = JSON.parse(h.get('fav')), by = h.get('by') || '';
+    for (const [k, m] of Object.entries(inc)) if (typeof m === 'string') FAV[k] = mergeMemo(FAV[k] ?? '', m, by);
+    saveFav(); alert(`${by ? by + '님이 ' : ''}공유한 찜 ${Object.keys(inc).length}곳을 합쳤어요. 위의 '♥ 찜 모아보기'로 볼 수 있어요.`);
   } catch { alert('공유 링크가 깨졌어요.'); }
   history.replaceState(null, '', location.pathname);
 }
 fetch('data.json').then(r => r.json()).then(d => {
-  HH = d.hh || {};
+  HH = d.hh || {}; INFO = d.info || {};
   if (Object.keys(HH).length && localStorage.getItem('size') == null) $('#size').value = '300'; // 세대수 있으면 기본 300세대↑
   ROWS = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]])));
   $('#updated').textContent = d.updated ? new Date(d.updated).toLocaleString('ko-KR') : '아직 데이터 없음 (API 키 반영 대기)';
   document.querySelectorAll('.filters input, .filters select, #tband').forEach(e => e.addEventListener('input', render));
-  $('#sort').addEventListener('input', () => { SHOW = 20; renderList(); $('#detail').hidden = true; });
+  $('#sort').addEventListener('input', () => { SHOW = 20; renderList(); });
   $('#more').addEventListener('click', () => { SHOW += 20; renderList(); });
   if (innerWidth > 700) $('#moreF').open = true; // 폰에선 접어둠
-  $('#favBtn').addEventListener('click', () => { const k = keyOf(cur); if (k in FAV) delete FAV[k]; else FAV[k] = $('#memo').value; saveFav(); $('#favBtn').textContent = k in FAV ? '♥ 찜 해제' : '♡ 찜하기'; drawList(filtered()); });
-  $('#memo').addEventListener('input', () => { FAV[keyOf(cur)] = $('#memo').value; saveFav(); $('#favBtn').textContent = '♥ 찜 해제'; });
-  $('#share').addEventListener('click', async () => { const url = location.origin + location.pathname + '#fav=' + encodeURIComponent(JSON.stringify(FAV));
+  $('#favBtn').addEventListener('click', () => { const k = keyOf(cur); if (k in FAV) delete FAV[k]; else FAV[k] = $('#memo').value; saveFav(); $('#favBtn').textContent = k in FAV ? '♥ 찜 해제' : '♡ 찜하기'; filterSum(); drawList(filtered()); });
+  $('#memo').addEventListener('input', () => { FAV[keyOf(cur)] = $('#memo').value; saveFav(); $('#favBtn').textContent = '♥ 찜 해제'; filterSum(); });
+  $('#share').addEventListener('click', async () => {
+    let me = localStorage.getItem('me'); if (!me) { me = (prompt('상대에게 표시될 내 이름 (메모 앞에 붙어요)') || '').trim(); if (me) localStorage.setItem('me', me); }
+    const url = location.origin + location.pathname + '#' + new URLSearchParams({ by: me || '', fav: JSON.stringify(FAV) });
     try { await navigator.clipboard.writeText(url); alert(`찜 ${Object.keys(FAV).length}곳 링크를 복사했어요. 카톡으로 보내면 상대 기기에 합쳐져요.`); } catch { prompt('이 링크를 복사하세요', url); } });
+  $('#dClose').addEventListener('click', () => $('#detail').close());
+  $('#detail').addEventListener('click', e => { const r = $('#detail').getBoundingClientRect(); if (e.target === $('#detail') && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) $('#detail').close(); }); // 바깥(어두운 곳) 누르면 닫기
   $('#list').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr) showDetail(+tr.dataset.i); });
   render();
 }).catch(e => { $('#list').innerHTML = `<tr><td colspan="11">data.json 로드 실패: ${esc(e.message)}</td></tr>`; });
