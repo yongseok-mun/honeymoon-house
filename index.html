@@ -71,6 +71,8 @@
     <details id="moreF" class="more-f"><summary>상세 필터 (준공 · 세대수 · 거래량)</summary><div>
     <fieldset><legend>준공</legend><input type="number" id="build" placeholder="1990">년 이후</fieldset>
     <fieldset><legend>세대수</legend><select id="size"><option value="0">전체</option><option value="100">100세대 이상</option><option value="200">200세대 이상</option><option value="300">300세대 이상</option><option value="500">500세대 이상</option><option value="700">700세대 이상</option><option value="1000">1,000세대 이상 (대단지)</option><option value="2000">2,000세대 이상</option><option value="3000">3,000세대 이상</option></select></fieldset>
+    <fieldset><legend>거래</legend><label><input type="checkbox" id="noDirect" checked>직거래 제외 <span class="mute">(가족 간 저가 거래 등)</span></label>
+      <label><input type="checkbox" id="noLow">저층(1~3층) 제외</label></fieldset>
     <fieldset><legend>1년 거래</legend><input type="number" id="minN" min="0" placeholder="0">건 이상 <span class="mute">(소규모 단지 제외용)</span></fieldset>
     </div></details>
     <fieldset><label><input type="checkbox" id="favOnly">♥ 찜만</label><button id="share" type="button">찜 공유 링크 복사</button></fieldset>
@@ -147,13 +149,14 @@ function filtered() {
   const gus = [...document.querySelectorAll('[name=gu]:checked')].map(e => e.value);
   const bands = [...document.querySelectorAll('[name=band]:checked')].map(e => e.value);
   const minBuild = +$('#build').value || 0;
-  return ROWS.filter(r => gus.includes(r.gu) && r.build >= minBuild && r.area >= 49 && (r.area < 66 ? bands.includes('20') : bands.includes('30')));
+  const noD = $('#noDirect').checked, noL = $('#noLow').checked;
+  return ROWS.filter(r => !(noD && r.direct) && !(noL && r.floor <= 3) && gus.includes(r.gu) && r.build >= minBuild && r.area >= 49 && (r.area < 66 ? bands.includes('20') : bands.includes('30')));
 }
 
 function drawTrend() {
   // 평형 섞이면 거래 구성에 따라 출렁이므로 한 평형대만, 3개월 이동 중위로
   const gus = [...document.querySelectorAll('[name=gu]:checked')].map(e => e.value), tb = $('#tband').value, minBuild = +$('#build').value || 0;
-  const rows = ROWS.filter(r => gus.includes(r.gu) && r.build >= minBuild && r.area >= 49 && (r.area < 66) === (tb === '20'));
+  const rows = ROWS.filter(r => !($('#noDirect').checked && r.direct) && !($('#noLow').checked && r.floor <= 3) && gus.includes(r.gu) && r.build >= minBuild && r.area >= 49 && (r.area < 66) === (tb === '20'));
   const by = {};
   for (const r of rows) ((by[r.gu] ??= {})[r.date.slice(0, 7)] ??= []).push(r.price);
   const labels = [...new Set(rows.map(r => r.date.slice(0, 7)))].sort(), P = 2; // P: 집계 중인 최근 개월 수

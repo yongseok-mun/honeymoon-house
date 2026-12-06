@@ -3,7 +3,7 @@ from fetch import months, parse
 
 XML = """<response><header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header><body><items>
 <item><aptNm>마곡엠밸리7단지</aptNm><umdNm>마곡동</umdNm><excluUseAr>84.96</excluUseAr><dealAmount>145,000</dealAmount>
-<dealYear>2026</dealYear><dealMonth>3</dealMonth><dealDay>7</dealDay><floor>9</floor><buildYear>2014</buildYear><cdealType> </cdealType></item>
+<dealYear>2026</dealYear><dealMonth>3</dealMonth><dealDay>7</dealDay><dealingGbn>중개거래</dealingGbn><floor>9</floor><buildYear>2014</buildYear><cdealType> </cdealType></item>
 <item><aptNm>취소된거래</aptNm><umdNm>마곡동</umdNm><excluUseAr>84.96</excluUseAr><dealAmount>99,000</dealAmount>
 <dealYear>2026</dealYear><dealMonth>3</dealMonth><dealDay>8</dealDay><floor>3</floor><buildYear>2014</buildYear><cdealType>O</cdealType></item>
 <item><aptNm>소형</aptNm><umdNm>화곡동</umdNm><excluUseAr>29.9</excluUseAr><dealAmount>30,000</dealAmount>
@@ -12,7 +12,7 @@ XML = """<response><header><resultCode>000</resultCode><resultMsg>OK</resultMsg>
 
 total, rows = parse(XML, "강서구")
 assert total == 3
-assert rows == [["강서구", "마곡동", "마곡엠밸리7단지", 84.96, 145000, "2026-03-07", 9, 2014]], rows
+assert rows == [["강서구", "마곡동", "마곡엠밸리7단지", 84.96, 145000, "2026-03-07", 9, 2014, 0]], rows
 assert months(3, date(2026, 2, 1)) == ["202602", "202601", "202512"]
 try:
     parse("<response><header><resultCode>30</resultCode><resultMsg>KEY ERR</resultMsg></header></response>", "x")
@@ -52,4 +52,6 @@ cache3 = {"C1": {"gu": "강서구", "name": "등촌삼성", "addr": "서울특�
           "C3": {"gu": "강서구", "name": "마곡현대아파트", "addr": "서울특별시 강서구 방화동 863 x", "hh": 202}}
 got = match({("강서구", "등촌동", "삼성"): "9", ("강서구", "마곡동", "마곡현대아파트"): "9"}, cache3)
 assert got == {"강서구|마곡동|마곡현대아파트": 202}, got  # 동점 후보 둘이면 비움, 구 안 정확히 하나면 동 달라도 매칭
+_, d2 = parse(XML.replace("<dealingGbn>중개거래</dealingGbn>", "<dealingGbn>직거래</dealingGbn>"), "강서구")
+assert d2[0][-1] == 1, d2
 print("ok")

@@ -13,7 +13,7 @@ MIN_AR, MAX_AR = 45, 105  # 전용㎡. 20평대(59㎡)~30평대(84㎡, 99㎡) �
 LIST_URL = "https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4"  # 공동주택 단지 목록
 INFO_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5"  # 공동주택 기본정보(세대수)
 CACHE = "kapt_cache.json"  # 세대수는 거의 안 바뀌니 단지코드별로 캐시, 새 단지만 조회
-COLS = ["gu", "dong", "apt", "area", "price", "date", "floor", "build"]
+COLS = ["gu", "dong", "apt", "area", "price", "date", "floor", "build", "direct"]  # direct: 1=직거래
 
 
 def months(n, today=None):
@@ -42,7 +42,7 @@ def parse(xml_text, gu, lots=None):
             lots[(gu, g("umdNm"), g("aptNm"))] = g("jibun")
         rows.append([gu, g("umdNm"), g("aptNm"), ar, int(g("dealAmount").replace(",", "")),
                      f"{g('dealYear')}-{int(g('dealMonth')):02d}-{int(g('dealDay')):02d}",
-                     int(g("floor") or 0), int(g("buildYear") or 0)])
+                     int(g("floor") or 0), int(g("buildYear") or 0), int(g("dealingGbn") == "직거래")])
     total = root.findtext(".//totalCount")
     if total is None:  # 성공 코드인데 건수 누락 → 누락 데이터 배포 방지
         raise RuntimeError("totalCount 없음")
