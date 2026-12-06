@@ -15,6 +15,8 @@
   .mute { color:var(--mute); font-size:13px }
   .filters { display:flex; flex-wrap:wrap; gap:8px 20px; padding:12px 0; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2 }
   .filters fieldset { border:0; padding:0; margin:0; display:flex; gap:10px; align-items:center }
+  .more-f summary { cursor:pointer; font-weight:600; font-size:13px }
+  .more-f[open] > div { display:flex; flex-wrap:wrap; gap:8px 20px; margin-top:8px }
   .filters legend { float:left; margin-right:6px; font-weight:600; font-size:13px }
   select { font:inherit; padding:3px; background:transparent; color:inherit; border:1px solid var(--line); border-radius:6px }
   .big { color:#16a34a; font-size:12px } .small { color:var(--mute); font-size:12px }
@@ -66,9 +68,11 @@
       <label><input type="checkbox" name="band" value="30" checked>30평대 <span class="mute">(전용 66~105㎡ · 공급 ≈27~42평형)</span></label>
     </fieldset>
     <fieldset><legend>예산</legend><input type="number" id="budget" step="0.5" value="10" placeholder="제한없음">억 <span class="mute">(+10%까지 흐리게)</span></fieldset>
+    <details id="moreF" class="more-f"><summary>상세 필터 (준공 · 세대수 · 거래량)</summary><div>
     <fieldset><legend>준공</legend><input type="number" id="build" placeholder="1990">년 이후</fieldset>
-    <fieldset><legend>규모</legend><select id="size"><option value="0">전체</option><option value="300">300세대 이상</option><option value="1000">1000세대 이상 (대단지)</option></select></fieldset>
+    <fieldset><legend>세대수</legend><select id="size"><option value="0">전체</option><option value="100">100세대 이상</option><option value="200">200세대 이상</option><option value="300">300세대 이상</option><option value="500">500세대 이상</option><option value="700">700세대 이상</option><option value="1000">1,000세대 이상 (대단지)</option><option value="2000">2,000세대 이상</option><option value="3000">3,000세대 이상</option></select></fieldset>
     <fieldset><legend>1년 거래</legend><input type="number" id="minN" min="0" placeholder="0">건 이상 <span class="mute">(소규모 단지 제외용)</span></fieldset>
+    </div></details>
     <fieldset><label><input type="checkbox" id="favOnly">♥ 찜만</label><button id="share" type="button">찜 공유 링크 복사</button></fieldset>
   </div>
 
@@ -78,12 +82,13 @@
   <div class="mute">3개월 이동 중위가 · 점선 = 최근 2개월(신고기한 30일이라 아직 집계 중)</div>
   <div class="chart"><canvas id="trend"></canvas></div>
 
-  <h2>임장 추천 (단지 × 면적별)</h2>
+  <h2>임장 추천 (단지 × 면적별) <select id="sort"><option value="score">추천 점수순</option><option value="price">가격 낮은순</option><option value="peak">전고점 대비 많이 빠진순</option><option value="hh">세대수 많은순</option><option value="n12">거래 많은순</option><option value="build">신축순</option></select></h2>
   <div class="mute">예산 이하 단지만 ★ 추천 대상, 예산 +10% 이내는 협상 여지로 흐리게 표시. 점수 = 구 평균 대비 ㎡당 가격(쌀수록↑) 50% + 최근 1년 거래량 25% + 연식 25% (통근시간은 참고용 표시만). ★ = 상위 10곳. 행을 누르면 상세.</div>
   <div class="scroll"><table>
     <thead><tr><th>점수</th><th>단지</th><th>면적 (전용 / 공급)</th><th>구·동</th><th>세대수</th><th>최근6개월 중위</th><th>6개월 변동</th><th>전고점 대비</th><th>1년 거래</th><th>준공</th><th>통근(추정)</th></tr></thead>
     <tbody id="list"></tbody>
   </table></div>
+  <p><button id="more" type="button" hidden></button></p>
 
   <section id="detail" hidden>
     <h2 id="dTitle"></h2>
@@ -169,7 +174,7 @@ function drawTrend() {
 }
 
 function drawList(rows) {
-  if (!rows.length) { if ($('#kpiBudget')) $('#kpiBudget').textContent = '0곳'; $('#list').innerHTML = '<tr><td colspan="11">조건에 맞는 거래 없음</td></tr>'; return; }
+  if (!rows.length) { if ($('#kpiBudget')) $('#kpiBudget').textContent = '0곳'; $('#more').hidden = true; $('#list').innerHTML = '<tr><td colspan="11">조건에 맞는 거래 없음</td></tr>'; return; }
   const last = rows.reduce((m, r) => r.date > m ? r.date : m, '');
   const ago = n => { const d = new Date(last); d.setMonth(d.getMonth() - n); return d.toISOString().slice(0, 10); };
   const c6 = ago(6), c12 = ago(12), B = budget();
@@ -209,10 +214,22 @@ function drawList(rows) {
   const rng = f => [Math.min(...groups.map(f)), Math.max(...groups.map(f))];
   const [vLo, vHi] = rng(g => g.ppa / guPpa[g.gu]), [nLo, nHi] = rng(g => Math.log(g.n12)), [bLo, bHi] = rng(g => g.build);
   for (const g of groups) g.score = 100 * (.5 * (1 - norm(g.ppa / guPpa[g.gu], vLo, vHi)) + .25 * norm(Math.log(g.n12), nLo, nHi) + .25 * norm(g.build, bLo, bHi));
-  groups.sort((a, b) => a.over - b.over || b.score - a.score); // 예산 안 단지가 항상 위
+  groups.sort((a, b) => a.over - b.over || b.score - a.score);
+  groups.forEach((g, i) => g.star = i < 10 && !g.over); // ★는 정렬과 무관하게 점수 상위 10곳
   if ($('#kpiBudget')) $('#kpiBudget').textContent = groups.filter(g => !g.over).length.toLocaleString() + '곳';
-  $('#list').innerHTML = groups.slice(0, 100).map((g, i) => `<tr data-i="${i}"${g.over ? ' class="over"' : ''}>
-    <td data-l="점수">${i < 10 && !g.over ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}</td><td class="area">${areaHtml(g.ar)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td><td>${hhHtml(g.hh)}</td>
+  SHOW = 20; renderList();
+}
+
+const SORTS = { score: (a, b) => b.score - a.score, price: (a, b) => a.price - b.price, peak: (a, b) => a.fromPeak - b.fromPeak,
+  hh: (a, b) => (b.hh || 0) - (a.hh || 0), n12: (a, b) => b.n12 - a.n12, build: (a, b) => b.build - a.build };
+let SHOW = 20;
+function renderList() {
+  const B = budget();
+  groups.sort((a, b) => a.over - b.over || SORTS[$('#sort').value](a, b)); // 예산 안 단지가 항상 위
+  const left = groups.length - SHOW;
+  $('#more').hidden = left <= 0; $('#more').textContent = `더 보기 (${left}곳 남음)`;
+  $('#list').innerHTML = groups.slice(0, SHOW).map((g, i) => `<tr data-i="${i}"${g.over ? ' class="over"' : ''}>
+    <td data-l="점수">${g.star ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}</td><td class="area">${areaHtml(g.ar)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td><td>${hhHtml(g.hh)}</td>
     <td${g.stale ? ' title="6개월 내 거래 없음: 최근 3건 기준"' : ''}>${eok(g.price)}${g.stale ? '*' : ''}${g.over ? ` <span class="tag">+${((g.price / B - 1) * 100).toFixed(0)}%</span>` : ''}</td><td data-l="6개월" class="${g.change > 0 ? 'up' : g.change < 0 ? 'down' : ''}">${g.change == null ? '-' : (g.change * 100).toFixed(1) + '%'}</td>
     <td data-l="전고점" title="전고점 ${g.peakMonth}">${g.fromPeak > -0.005 ? '신고가권' : (g.fromPeak * 100).toFixed(1) + '%'}</td>
     <td data-l="1년 거래">${g.n12}건</td><td data-l="준공">${g.build || '-'}</td><td data-l="통근">${g.min}분</td></tr>`).join('') || '<tr><td colspan="11">예산 안의 단지 없음</td></tr>';
@@ -262,6 +279,9 @@ fetch('data.json').then(r => r.json()).then(d => {
   ROWS = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]])));
   $('#updated').textContent = d.updated ? new Date(d.updated).toLocaleString('ko-KR') : '아직 데이터 없음 (API 키 반영 대기)';
   document.querySelectorAll('.filters input, .filters select, #tband').forEach(e => e.addEventListener('input', render));
+  $('#sort').addEventListener('input', () => { SHOW = 20; renderList(); $('#detail').hidden = true; });
+  $('#more').addEventListener('click', () => { SHOW += 20; renderList(); });
+  if (innerWidth > 700) $('#moreF').open = true; // 폰에선 접어둠
   $('#favBtn').addEventListener('click', () => { const k = keyOf(cur); if (k in FAV) delete FAV[k]; else FAV[k] = $('#memo').value; saveFav(); $('#favBtn').textContent = k in FAV ? '♥ 찜 해제' : '♡ 찜하기'; drawList(filtered()); });
   $('#memo').addEventListener('input', () => { FAV[keyOf(cur)] = $('#memo').value; saveFav(); $('#favBtn').textContent = '♥ 찜 해제'; });
   $('#share').addEventListener('click', async () => { const url = location.origin + location.pathname + '#fav=' + encodeURIComponent(JSON.stringify(FAV));

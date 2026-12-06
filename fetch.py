@@ -3,7 +3,7 @@
 실행: MOLIT_KEY=<서비스키> python3 fetch.py
 하나라도 실패하면 data.json을 건드리지 않고 종료한다(부분 데이터로 덮어쓰기 방지).
 """
-import json, os, re, sys, time, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+import json, os, re, sys, time, difflib, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
 
 URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
@@ -88,21 +88,45 @@ def addr_lot(addr):
     return (m[1], m[2]) if m else None
 
 
+ALIAS = (("sk", "에스케이"), ("lg", "엘지"), ("e-편한세상", "이편한세상"), ("e편한세상", "이편한세상"))
+
+
 def norm(name):
-    return re.sub(r"\(.*?\)|아파트|\s", "", name)
+    s = re.sub(r"\(.*?\)|아파트|\s", "", name).lower()
+    for a, b in ALIAS:
+        s = s.replace(a, b)
+    return s
+
+
+def fuzzy(cands, apt):
+    """같은 동 안에서 느슨하게: 'N단지' 떼고(K-apt는 1~4단지를 한 단지로 묶음) 포함 또는 유사도 0.8↑.
+    숫자(1차/2차 등)가 다르면 다른 단지로 본다."""
+    a = re.sub(r"\d+단지$", "", norm(apt))
+    scored = sorted(((1 if len(n) >= 3 and (n in a or a in n) else difflib.SequenceMatcher(None, a, n).ratio(), h)
+                     for n, h in cands if re.findall(r"\d+", n) == re.findall(r"\d+", a)), reverse=True)
+    if not scored or scored[0][0] < 0.8:
+        return None
+    if len(scored) > 1 and scored[1][0] == scored[0][0] and scored[1][1] != scored[0][1]:
+        return None  # 동점 후보가 여럿이면(예: 짧은 이름 '삼성') 틀리느니 비워둔다
+    return scored[0][1]
 
 
 def match(lots, cache):
-    """실거래 단지 {(구,동,단지명): 지번} ↔ K-apt 단지. 지번 우선, 안 되면 동+정규화 이름."""
-    by_lot, by_name = {}, {}
+    """실거래 단지 {(구,동,단지명): 지번} ↔ K-apt 단지. 지번 → 동+정규화 이름 → 동 안에서 느슨한 이름."""
+    by_lot, by_name, by_dong, by_gu = {}, {}, {}, {}
     for v in cache.values():
         lot = addr_lot(v["addr"])
         if lot:
             by_lot[(v["gu"], *lot)] = v["hh"]
             by_name[(v["gu"], lot[0], norm(v["name"]))] = v["hh"]
+            by_dong.setdefault((v["gu"], lot[0]), []).append((norm(v["name"]), v["hh"]))
+        by_gu.setdefault((v["gu"], norm(v["name"])), []).append(v["hh"])
     out = {}
     for (gu, dong, apt), jb in lots.items():
-        hh = by_lot.get((gu, dong, jb)) or by_name.get((gu, dong, norm(apt)))
+        hh = by_lot.get((gu, dong, jb)) or by_name.get((gu, dong, norm(apt))) or fuzzy(by_dong.get((gu, dong), []), apt)
+        if not hh:  # K-apt 주소의 동이 실거래와 다른 경우(마곡동↔방화동 등): 구 안에서 이름이 정확히 하나만 같으면
+            same = by_gu.get((gu, norm(apt)), [])
+            hh = same[0] if len(same) == 1 else None
         if hh:
             out[f"{gu}|{dong}|{apt}"] = hh
     return out
