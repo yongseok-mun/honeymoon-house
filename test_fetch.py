@@ -60,4 +60,28 @@ dt = detail({"item": {"kaptdPcnt": 0, "kaptdPcntu": 4580, "subwayLine": "2호선
                       "groundElChargerCnt": None, "undergroundElChargerCnt": "92"}})
 assert dt == {"pk": 4580, "pku": 4580, "sub": "2호선, 5호선 아현역,애오개역", "subt": "5분이내", "bust": "",
               "edu": "초등학교(아현초)", "ev": 92}, dt
+# 같은 지번에 1·2단지, 같은 이름에 분양·임대가 있으면 덮어쓰지 않음
+cache4 = {"D1": {"gu": "강서구", "name": "등촌주공1단지", "addr": "서울특별시 강서구 등촌동 687 x", "hh": 1670},
+          "D2": {"gu": "강서구", "name": "등촌주공2단지", "addr": "서울특별시 강서구 등촌동 687 x", "hh": 505},
+          "E1": {"gu": "마포구", "name": "공덕자이", "addr": "서울특별시 마포구 공덕동 1 x", "hh": 1164},
+          "E2": {"gu": "마포구", "name": "공덕자이", "addr": "서울특별시 마포구 공덕동 2 x", "hh": 201}}
+cache4["D3"] = {"gu": "강서구", "name": "등촌주공", "addr": "서울특별시 강서구 등촌동 687 x", "hh": 300}
+got = match({("강서구", "등촌동", "등촌주공1단지"): "687", ("강서구", "등촌동", "등촌주공2단지"): "687",
+             ("마포구", "공덕동", "공덕자이"): "1", ("마포구", "공덕동", "공덕자이(임대)"): "9"}, cache4)
+assert got == {"강서구|등촌동|등촌주공1단지": "D1", "강서구|등촌동|등촌주공2단지": "D2", "마포구|공덕동|공덕자이": "E1"}, got
+try:
+    parse(XML.replace(XML[XML.index("<items>"):XML.index("</items>") + 8], "<items/>"), "강서구")
+    raise AssertionError("빈 목록인데 통과")
+except RuntimeError:
+    pass
+from fetch import geocode
+gc = {"G1": {"gu": "강서구", "addr": "서울특별시 강서구 마곡동 748 x"}, "G2": {"gu": "강서구", "addr": "주소없음"},
+      "G3": {"gu": "강서구", "addr": "서울특별시 강서구 방화동 1 x", "lat": 1, "lng": 2}}
+asked = []
+geocode(gc, "k", lambda q, k: asked.append(q) or (37.5, 126.8))
+assert asked == ["서울특별시 강서구 마곡동 748"] and gc["G1"]["lat"] == 37.5 and gc["G2"]["lat"] is None and gc["G3"]["lat"] == 1, (asked, gc)
+def boom(q, k): raise OSError("401")
+gc2 = {"G1": {"gu": "강서구", "addr": "서울특별시 강서구 마곡동 748 x"}}
+geocode(gc2, "k", boom)
+assert "lat" not in gc2["G1"]  # 키 오류면 '못 찾음'으로 기록하지 않음 → 키 고치면 다시 시도
 print("ok")

@@ -4,7 +4,7 @@
 하나라도 실패하면 data.json을 건드리지 않고 종료한다(부분 데이터로 덮어쓰기 방지).
 """
 import json, os, re, sys, time, difflib, urllib.parse, urllib.request, xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
 GU = {"11500": "강서구", "11470": "양천구", "11440": "마포구", "11560": "영등포구"}
@@ -13,12 +13,13 @@ MIN_AR, MAX_AR = 45, 105  # 전용㎡. 20평대(59㎡)~30평대(84㎡, 99㎡) �
 LIST_URL = "https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4"  # 공동주택 단지 목록
 INFO_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5"  # 공동주택 기본정보(세대수)
 DTL_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusDtlInfoV5"  # 상세정보(주차·역·학교)
+GEO_URL = "https://dapi.kakao.com/v2/local/search/address.json"  # 카카오 주소 → 좌표 (지도용, 선택)
 CACHE = "kapt_cache.json"  # 세대수는 거의 안 바뀌니 단지코드별로 캐시, 새 단지만 조회
 COLS = ["gu", "dong", "apt", "area", "price", "date", "floor", "build", "direct"]  # direct: 1=직거래
 
 
 def months(n, today=None):
-    t = today or date.today()
+    t = today or datetime.now(timezone(timedelta(hours=9))).date()  # Actions는 UTC라 한국 날짜로
     y, m, out = t.year, t.month, []
     for _ in range(n):
         out.append(f"{y}{m:02d}")
@@ -47,6 +48,8 @@ def parse(xml_text, gu, lots=None):
     total = root.findtext(".//totalCount")
     if total is None:  # 성공 코드인데 건수 누락 → 누락 데이터 배포 방지
         raise RuntimeError("totalCount 없음")
+    if int(total) and root.find(".//item") is None:  # 건수는 있는데 목록이 빔 → 그 달이 통째로 빠진 데이터 배포 방지
+        raise RuntimeError(f"totalCount {total}인데 item 없음")
     return int(total), rows
 
 
@@ -117,14 +120,17 @@ def match(lots, cache):
     by_lot, by_name, by_dong, by_gu = {}, {}, {}, {}
     for c, v in cache.items():
         lot = addr_lot(v["addr"])
-        if lot:
-            by_lot[(v["gu"], *lot)] = c
-            by_name[(v["gu"], lot[0], norm(v["name"]))] = c
+        if lot:  # 한 지번·이름에 여러 단지(1·2단지, 분양·임대)가 있을 수 있어 목록으로 모음
+            by_lot.setdefault((v["gu"], *lot), []).append(c)
+            by_name.setdefault((v["gu"], lot[0], norm(v["name"])), []).append(c)
             by_dong.setdefault((v["gu"], lot[0]), []).append((norm(v["name"]), c))
         by_gu.setdefault((v["gu"], norm(v["name"])), []).append(c)
     out = {}
     for (gu, dong, apt), jb in lots.items():
-        hh = by_lot.get((gu, dong, jb)) or by_name.get((gu, dong, norm(apt))) or fuzzy(by_dong.get((gu, dong), []), apt)
+        at, named = by_lot.get((gu, dong, jb), []), by_name.get((gu, dong, norm(apt)), [])
+        exact = [c for c in at if norm(cache[c]["name"]) == norm(apt)]  # 같은 지번에 여러 단지면 이름이 정확히 같은 것 먼저
+        hh = (at[0] if len(at) == 1 else exact[0] if len(exact) == 1 else fuzzy([(norm(cache[c]["name"]), c) for c in at], apt) if at else None) \
+            or (named[0] if len(named) == 1 else None) or (None if named else fuzzy(by_dong.get((gu, dong), []), apt))  # 모호하면 틀리느니 비움
         if not hh:  # K-apt 주소의 동이 실거래와 다른 경우(마곡동↔방화동 등): 구 안에서 이름이 정확히 하나만 같으면
             same = by_gu.get((gu, norm(apt)), [])
             hh = same[0] if len(same) == 1 else None
@@ -150,10 +156,37 @@ def detail(body):
             "ev": num(i.get("groundElChargerCnt")) + num(i.get("undergroundElChargerCnt"))}
 
 
+def save_cache(cache):
+    with open(CACHE + ".tmp", "w") as f:
+        json.dump(cache, f, ensure_ascii=False, indent=0)
+    os.replace(CACHE + ".tmp", CACHE)
+
+
+def kakao_geo(query, key):
+    req = urllib.request.Request(f"{GEO_URL}?{urllib.parse.urlencode({'query': query})}", headers={"Authorization": f"KakaoAK {key}"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        docs = json.load(r).get("documents") or []
+    return (round(float(docs[0]["y"]), 6), round(float(docs[0]["x"]), 6)) if docs else None
+
+
+def geocode(cache, key, lookup=kakao_geo):
+    """단지 지번 주소 → 좌표. 한 번 찾은(또는 못 찾은) 단지는 다시 묻지 않음. 키 오류·네트워크 오류면 거기서 멈춤."""
+    for v in cache.values():
+        if "lat" in v:
+            continue
+        lot = addr_lot(v["addr"])
+        try:
+            p = lookup(f"서울특별시 {v['gu']} {lot[0]} {lot[1]}", key) if lot else None
+        except (OSError, ValueError, KeyError) as e:
+            print("좌표 수집 중단:", str(e)[:200], file=sys.stderr)
+            return
+        v["lat"], v["lng"] = p or (None, None)
+
+
 def households(key, lots):
     """세대수 수집. 실패해도 실거래 수집은 막지 않고 캐시로 매칭."""
     cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
-    fails = 0
+    fails, dfails, dtl_on = 0, 0, True
     try:
         for lawd, gu in GU.items():
             page = 1
@@ -161,33 +194,44 @@ def households(key, lots):
                 b = jbody(http(LIST_URL, {"serviceKey": key, "sigunguCode": lawd, "pageNo": page, "numOfRows": 1000}))
                 for it in as_list(b.get("items")):
                     c = it["kaptCode"]
-                    if c in cache and "pk" in cache[c]:
+                    if c in cache and ("pk" in cache[c] or not dtl_on):
                         continue
                     for attempt in range(2):  # 단지별 04 오류가 간헐적으로 남 → 한 번 쉬고 재시도, 그래도 안 되면 다음 실행 때
-                        try:
-                            if c not in cache:
-                                ib = jbody(http(INFO_URL, {"serviceKey": key, "kaptCode": c}))
-                                info = ib.get("item") or as_list(ib.get("items"))[0]
-                                cache[c] = {"gu": gu, "name": info.get("kaptName") or it.get("kaptName", ""),
-                                            "addr": info.get("kaptAddr", ""), "hh": int(float(info.get("kaptdaCnt") or 0))}  # 182.0 처럼 실수로 옴
-                            cache[c].update(detail(jbody(http(DTL_URL, {"serviceKey": key, "kaptCode": c}))))
-                            fails = 0
+                        if c in cache:
                             break
-                        except (RuntimeError, KeyError, ValueError, IndexError):
+                        try:
+                            ib = jbody(http(INFO_URL, {"serviceKey": key, "kaptCode": c}))
+                            info = ib.get("item") or as_list(ib.get("items"))[0]
+                            cache[c] = {"gu": gu, "name": info.get("kaptName") or it.get("kaptName", ""),
+                                        "addr": info.get("kaptAddr", ""), "hh": int(float(info.get("kaptdaCnt") or 0))}  # 182.0 처럼 실수로 옴
+                        except (RuntimeError, KeyError, ValueError, IndexError, OSError):
                             time.sleep(2)
-                    else:
+                    if c not in cache:
                         fails += 1
                         if fails >= 20:
                             raise RuntimeError("기본정보 연속 20건 실패")
+                        continue
+                    fails = 0
+                    if dtl_on:  # 상세정보(주차·역) 실패는 세대수 수집을 막지 않음. 연속 20건 실패면 이번 실행은 상세만 건너뜀
+                        for attempt in range(2):  # 간헐적 04 → 한 번 쉬고 재시도
+                            try:
+                                cache[c].update(detail(jbody(http(DTL_URL, {"serviceKey": key, "kaptCode": c}))))
+                                dfails = 0
+                                break
+                            except (RuntimeError, KeyError, ValueError, IndexError, OSError):
+                                time.sleep(2)
+                        else:
+                            dfails += 1
+                            if dfails >= 20:
+                                dtl_on = False
+                                print("상세정보 연속 20건 실패, 이번 실행은 세대수만 수집", file=sys.stderr)
                 if page * 1000 >= int(b.get("totalCount") or 0):
                     break
                 page += 1
     except (RuntimeError, OSError, KeyError, ValueError, IndexError) as e:
         print("세대수 수집 실패, 캐시만 사용:", str(e)[:300], file=sys.stderr)
     finally:
-        with open(CACHE + ".tmp", "w") as f:
-            json.dump(cache, f, ensure_ascii=False, indent=0)
-        os.replace(CACHE + ".tmp", CACHE)
+        save_cache(cache)
     return match(lots, cache)
 
 
@@ -208,10 +252,14 @@ def main():
     cache = json.load(open(CACHE))
     hh = {k: cache[c]["hh"] for k, c in codes.items() if cache[c]["hh"]}
     info = {k: {f: cache[c][f] for f in ("pk", "pku", "sub", "subt", "bust", "edu", "ev")} for k, c in codes.items() if "pk" in cache[c]}
-    print("세대수 매칭", len(hh), "상세정보", len(info), "/", len(lots), file=sys.stderr)
+    if os.environ.get("KAKAO_KEY", "").strip():  # 없으면 지도만 빠짐
+        geocode(cache, os.environ["KAKAO_KEY"].strip())
+        save_cache(cache)
+    geo = {k: [cache[c]["lat"], cache[c]["lng"]] for k, c in codes.items() if cache[c].get("lat")}
+    print("세대수 매칭", len(hh), "상세정보", len(info), "좌표", len(geo), "/", len(lots), file=sys.stderr)
     with open("data.json.tmp", "w") as f:
         json.dump({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
-                   "cols": COLS, "rows": rows, "hh": hh, "info": info}, f, ensure_ascii=False, separators=(",", ":"))
+                   "cols": COLS, "rows": rows, "hh": hh, "info": info, "geo": geo}, f, ensure_ascii=False, separators=(",", ":"))
     os.replace("data.json.tmp", "data.json")  # 쓰다 실패해도 잘린 파일이 남지 않게
 
 
