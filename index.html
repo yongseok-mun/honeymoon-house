@@ -33,7 +33,7 @@
   #list td:nth-child(4) { text-align:left }
   .star { color:#e0a100 } .area b { font-weight:600 } .area .mute { font-size:12px } tr.over { opacity:.5 } .tag { font-size:11px; padding:1px 5px; border-radius:4px; background:color-mix(in srgb, #e08a00 20%, transparent); color:#c07000 } .fav { color:#e0245e }
   button { font:inherit; font-size:13px; padding:3px 10px; border:1px solid var(--line); border-radius:6px; background:transparent; color:inherit; cursor:pointer }
-  textarea { width:100%; min-height:60px; font:inherit; padding:6px; background:transparent; color:inherit; border:1px solid var(--line); border-radius:6px } .up { color:#d63b3b } .down { color:#2f6fde }
+  textarea { width:100%; min-height:60px; font:inherit; padding:6px; background:transparent; color:inherit; border:1px solid var(--line); border-radius:6px } .up { color:#d63b3b } .down { color:#2f6fde } .edu { font-size:11px; padding:1px 5px; border-radius:4px; white-space:nowrap } .e1 { background:#1a8f4a; color:#fff } .e2 { background:color-mix(in srgb, #1fa85a 25%, transparent); color:#24b463 } .e3 { background:color-mix(in srgb, var(--fg) 10%, transparent) } .e4 { background:color-mix(in srgb, #e08a00 20%, transparent); color:#c07000 }
   dialog#detail { width:min(900px, 100vw); max-width:100vw; max-height:90vh; padding:0 16px 16px; border:0; border-radius:14px; background:var(--bg); color:var(--fg) }
   dialog#detail::backdrop { background:rgba(0,0,0,.45) }
   .dhead { position:sticky; top:0; z-index:3; background:var(--bg); display:flex; gap:10px; justify-content:space-between; align-items:flex-start; padding:14px 0 6px; border-bottom:1px solid var(--line) }
@@ -84,7 +84,7 @@
     <details id="moreF" class="more-f"><summary>상세 필터 <span id="fSum" class="mute"></span></summary><div>
     <fieldset><legend>준공</legend><input type="number" id="build" placeholder="1990">년 이후</fieldset>
     <fieldset><legend>세대수</legend><select id="size"><option value="0">전체</option><option value="100">100세대 이상</option><option value="200">200세대 이상</option><option value="300">300세대 이상</option><option value="500">500세대 이상</option><option value="700">700세대 이상</option><option value="1000">1,000세대 이상 (대단지)</option><option value="2000">2,000세대 이상</option><option value="3000">3,000세대 이상</option></select></fieldset>
-    <fieldset><legend>학군 수요</legend><select id="edu"><option value="">전체</option><option value="0">전입이 더 많은 곳</option><option value="0.03">전입 초과 +3%↑</option><option value="0.06">전입 초과 +6%↑</option></select></fieldset>
+    <fieldset><legend>학군 수요</legend><select id="edu"><option value="">전체</option><option value="10">상위 10%</option><option value="25">상위 25%</option><option value="50">상위 50%</option></select></fieldset>
     <fieldset><legend>세대당 주차</legend><select id="park"><option value="0">전체</option><option value="0.8">0.8대 이상</option><option value="1">1대 이상</option><option value="1.2">1.2대 이상</option><option value="1.5">1.5대 이상</option></select></fieldset>
     <fieldset><legend>거래</legend><label><input type="checkbox" id="noDirect" checked>직거래 제외 <span class="mute">(가족 간 저가 거래 등)</span></label>
       <label><input type="checkbox" id="noLow">저층(1~3층) 제외</label></fieldset>
@@ -95,7 +95,7 @@
 
   <div class="kpis" id="kpi"></div>
 
-  <h2>임장 추천 (단지 × 면적별) <select id="sort"><option value="score">추천 점수순</option><option value="price">가격 낮은순</option><option value="peak">전고점 대비 많이 빠진순</option><option value="hh">세대수 많은순</option><option value="park">주차 넉넉한순</option><option value="edu">학군 수요 높은순</option><option value="n12">거래 많은순</option><option value="build">신축순</option></select></h2>
+  <h2>임장 추천 (단지 × 면적별) <select id="sort"><option value="score">추천 점수순</option><option value="price">가격 낮은순</option><option value="peak">전고점 대비 많이 빠진순</option><option value="hh">세대수 많은순</option><option value="park">주차 넉넉한순</option><option value="edu">학군 순위 높은순</option><option value="n12">거래 많은순</option><option value="build">신축순</option></select></h2>
   <div class="mute">예산 안 점수 상위 10곳에 ★ · 예산 +10% 이내는 흐리게(협상 여지) · 행을 누르면 상세</div>
   <details class="terms"><summary>용어 설명</summary><dl>
     <dt>점수</dt><dd>같은 구 단지들의 ㎡당 시세 중간값보다 얼마나 싼지 50% (세대수·예산 필터와 무관하게 같은 평형대 전체로 계산) + 최근 1년 거래량 25% + 준공연도 25%. 통근시간은 점수에 안 넣고 참고로만 표시.</dd>
@@ -166,7 +166,7 @@ $('#minN').value = localStorage.getItem('minN') ?? '5'; // 기본: 소규모(거
 $('#size').value = localStorage.getItem('size') ?? '0';
 $('#size').addEventListener('input', () => localStorage.setItem('size', $('#size').value));
 $('#park').value = localStorage.getItem('park') ?? '0';
-$('#edu').value = localStorage.getItem('edu') ?? '';
+$('#edu').value = ['10', '25', '50'].includes(localStorage.getItem('edu')) ? localStorage.getItem('edu') : ''; // 예전 % 기준 값은 버림
 $('#edu').addEventListener('input', () => localStorage.setItem('edu', $('#edu').value));
 $('#park').addEventListener('input', () => localStorage.setItem('park', $('#park').value));
 // 세대수: 공동주택관리정보(K-apt) 매칭. 미등록은 대개 의무관리 대상 아닌 소규모 단지
@@ -180,6 +180,24 @@ const pyeong = a => a / 3.3058, supplyPy = a => Math.round(a * 1.33 / 3.3058);
 const areaHtml = a => `<b>${supplyPy(a)}평형</b> <span class="mute">· 전용 ${a.toFixed(2)}㎡ (${pyeong(a).toFixed(1)}평)</span>`;
 const areaType = a => Math.floor(a); // 84.94와 84.97은 같은 타입
 const pct = r => (r > 0 ? '+' : '') + (r * 100).toFixed(1) + '%';
+// 학군 순위: 학교는 초는 초끼리·중은 중끼리 순전입률 순위(0~1)를 매기고, 단지는 연결 학교 순위의 재학생 가중 평균을
+// 단지끼리 다시 줄 세워 "상위 N%"로 보여준다 (원래 % 값은 대부분 마이너스이고 초·중 폭이 달라 읽기 어려움)
+let EDU = {};
+const rankOf = (xs, x) => { let lo = 0, eq = 0; for (const v of xs) v < x ? lo++ : v === x && eq++; return xs.length > 1 ? (lo + (eq - 1) / 2) / (xs.length - 1) : 0.5; };
+function rankEdu() {
+  const by = {};
+  for (const s of Object.values(SCH)) if (s.n > 0) { s.r = (s.in - s.out) / s.n; (by[s.k] ??= []).push(s.r); }
+  for (const s of Object.values(SCH)) if (s.n > 0) { s.p = rankOf(by[s.k], s.r); s.of = by[s.k].length; s.rk = by[s.k].filter(v => v > s.r).length + 1; s.tie = by[s.k].filter(v => v === s.r).length > 1; }
+  const sc = {};
+  for (const [k, f] of Object.entries(INFO)) {
+    const ss = (f.sch || []).map(n => SCH[n]).filter(s => s?.n > 0);
+    if (ss.length) sc[k] = ss.reduce((a, s) => a + s.p * s.n, 0) / ss.reduce((a, s) => a + s.n, 0);
+  }
+  const all = Object.values(sc), N = all.length;
+  EDU = Object.fromEntries(Object.entries(sc).map(([k, v]) => [k, Math.max(1, Math.ceil(100 * (all.filter(x => x > v).length + (all.filter(x => x === v).length + 1) / 2) / N))])); // 동점은 중간 순위
+}
+const eduTag = top => top == null ? '' : `<span class="edu ${top <= 10 ? 'e1' : top <= 25 ? 'e2' : top <= 75 ? 'e3' : 'e4'}" title="강서·양천·마포·영등포에서 학교 정보가 있는 단지 중, 근처 초·중학교 순전입률(전학 온 학생−전학 간 학생 ÷ 재학생) 순위">학군 ${top <= 50 ? '상위 ' + top : '하위 ' + (101 - top)}%</span>`;
+const per100 = r => `${r > 0 ? '+' : ''}${(r * 100).toFixed(1)}명`;
 const keyOf = g => g.gu + '|' + g.dong + '|' + g.apt;
 
 function filtered() {
@@ -256,11 +274,12 @@ function drawList(rows) {
     g.ppk = g.info && g.hh && g.info.pk ? g.info.pk / g.hh : null; // 세대당 주차대수
     if (!favMode && +$('#park').value && !(g.ppk >= +$('#park').value)) continue;
     // 학군 수요: 연결된 초·중학교 (전입−전출)/재학생 평균
-    g.sch = (g.info?.sch || []).filter(n => SCH[n]).map(nm => ({ nm, ...SCH[nm], r: (SCH[nm].in - SCH[nm].out) / SCH[nm].n }));
+    g.sch = (g.info?.sch || []).filter(n => SCH[n]?.n > 0).map(nm => ({ nm, ...SCH[nm], r: (SCH[nm].in - SCH[nm].out) / SCH[nm].n }));
     // 학교별 비율 평균이 아니라 합산(전체 순전입 ÷ 전체 재학생): 작은 학교 하나가 과대 반영되지 않게
     g.edu = g.sch.length ? g.sch.reduce((a, s) => a + s.in - s.out, 0) / g.sch.reduce((a, s) => a + s.n, 0) : null;
-    const eduMin = $('#edu').value;
-    if (!favMode && eduMin !== '' && (g.edu == null || (+eduMin ? g.edu < +eduMin - 1e-9 : g.edu <= 0))) continue;
+    g.eduTop = EDU[keyOf(g)] ?? null; // 4개 구 단지 중 상위 몇 %
+    const eduMin = +$('#edu').value;
+    if (!favMode && eduMin && (g.eduTop == null || g.eduTop > eduMin)) continue;
     if (!favMode && g.price > B * 1.1) continue;
     g.over = g.price > B;
     g.min = commute(g.gu, g.dong);
@@ -287,7 +306,7 @@ const why = g => [g.rel <= -0.03 ? `${g.gu.replace('구', '')} 시세 중간값�
   g.n12 >= 15 ? `1년 ${g.n12}건 거래 활발` : g.n12 <= 3 ? '거래 드묾' : '', g.build >= 2010 ? `${g.build}년 신축급` : g.build && g.build < 1995 ? `${g.build}년 구축` : '',
   g.fromPeak <= -0.1 ? `전고점보다 ${Math.round(-g.fromPeak * 100)}% 낮음` : ''].filter(Boolean).join(' · ');
 const SORTS = { score: (a, b) => b.score - a.score, price: (a, b) => a.price - b.price, peak: (a, b) => (a.fromPeak ?? 0) - (b.fromPeak ?? 0),
-  hh: (a, b) => (b.hh || 0) - (a.hh || 0), park: (a, b) => (b.ppk || 0) - (a.ppk || 0), edu: (a, b) => (a.edu == null) - (b.edu == null) || (b.edu ?? 0) - (a.edu ?? 0), n12: (a, b) => b.n12 - a.n12, build: (a, b) => b.build - a.build };
+  hh: (a, b) => (b.hh || 0) - (a.hh || 0), park: (a, b) => (b.ppk || 0) - (a.ppk || 0), edu: (a, b) => (a.eduTop == null) - (b.eduTop == null) || (a.eduTop ?? 0) - (b.eduTop ?? 0), n12: (a, b) => b.n12 - a.n12, build: (a, b) => b.build - a.build };
 let SHOW = 20;
 function renderList() {
   const B = budget();
@@ -295,7 +314,7 @@ function renderList() {
   const left = groups.length - SHOW;
   $('#more').hidden = left <= 0; $('#more').textContent = `더 보기 (${left}곳 남음)`;
   $('#list').innerHTML = groups.slice(0, SHOW).map((g, i) => `<tr data-i="${i}"${g.over ? ' class="over"' : ''}>
-    <td data-l="점수">${g.star ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}<div class="why">${why(g)}</div></td><td class="area">${areaHtml(g.ar)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td><td>${hhHtml(g.hh)}${g.ppk ? ` <span class="small">· 주차 ${g.ppk.toFixed(2)}대</span>` : ''}${g.edu != null ? ` <span class="small ${g.edu > 0 ? 'up' : 'down'}" title="근처 초·중학교 전입−전출 ÷ 재학생">· 학군 ${pct(g.edu)}</span>` : ''}</td>
+    <td data-l="점수">${g.star ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}<div class="why">${why(g)}</div></td><td class="area">${areaHtml(g.ar)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td><td>${hhHtml(g.hh)}${g.ppk ? ` <span class="small">· 주차 ${g.ppk.toFixed(2)}대</span>` : ''}${g.eduTop != null ? ' ' + eduTag(g.eduTop) : ''}</td>
     <td data-l="${g.stale ? '최근 3건 중위' : '6개월 중위'}">${eok(g.price)}${g.stale ? ' <span class="tag" title="최근 6개월 거래 없음: 마지막 3건 기준이라 지금 시세와 다를 수 있음 · 추천·예산 집계 제외">오래된 시세</span>' : ''}${g.over ? ` <span class="tag">예산 +${((g.price / B - 1) * 100).toFixed(0)}%</span>` : ''}<div class="small">최근 ${eok(g.latest.price)} · ${g.latest.date.slice(2).replace(/-/g, '.')}</div></td><td data-l="6개월" class="${g.change > 0 ? 'up' : g.change < 0 ? 'down' : ''}">${g.change == null ? '-' : (g.change * 100).toFixed(1) + '%'}</td>
     <td data-l="전고점" title="전고점 ${g.peakMonth}">${g.fromPeak == null ? '-' : g.fromPeak > -0.005 ? '신고가권' : (g.fromPeak * 100).toFixed(1) + '%'}</td>
     <td data-l="1년 거래">${g.n12}건</td><td data-l="준공">${g.build || '-'}</td><td data-l="통근">${g.min}분</td></tr>`).join('') || '<tr><td colspan="11">예산 안의 단지 없음</td></tr>';
@@ -345,7 +364,7 @@ function showDetail(i) {
     f.pk && `<b>주차</b>${f.pk.toLocaleString()}대${g.ppk ? ` (세대당 ${g.ppk.toFixed(2)}대)` : ''} · 지하 ${Math.round(f.pku / f.pk * 100)}%${f.pku === f.pk ? ' · 지상 주차 없음' : ''}`,
     f.sub && `<b>지하철</b>${esc(f.sub)}${f.subt ? ` · 도보 ${esc(f.subt)}` : ''}`,
     f.bust && `<b>버스</b>정류장 ${esc(f.bust)}`,
-    g.sch.length ? `<b>학군 수요</b>${pct(g.edu)} <span class="mute">(근처 학교 합산 1년 전입−전출 ÷ 재학생)</span><br>` + g.sch.map(s => `<b></b>${esc(s.nm)} <span class="mute">(${s.y ?? ''} 공시)</span> 전입 ${s.in} · 전출 ${s.out} · 재학 ${s.n.toLocaleString()} → <span class="${s.r > 0 ? 'up' : 'down'}">${pct(s.r)}</span>`).join('<br>')
+    g.sch.length ? `<b>학군 수요</b>${eduTag(g.eduTop)} 근처 학교 학생 100명당 1년에 ${per100(g.edu)} 순전입 <span class="mute">(전학 온 학생 − 전학 간 학생)</span><br>` + g.sch.map(s => `<b></b>${esc(s.nm)} <span class="mute">(${s.y ?? ''} 공시)</span> 전입 ${s.in} · 전출 ${s.out} · 재학 ${s.n.toLocaleString()} → 100명당 ${per100(s.r)}${s.rk ? ` <span class="mute">(4개 구 ${s.k === '중' ? '중학교' : '초등학교'} ${s.of}곳 중 ${s.tie ? '공동 ' : ''}${s.rk}위)</span>` : ''}`).join('<br>')
       : f.edu && `<b>학교</b>${esc(f.edu)}`,
     f.ev && `<b>전기차</b>충전기 ${f.ev}대`,
   ].filter(Boolean).join('<br>') + '<div class="mute">출처: 공동주택관리정보(K-apt) · 주차장 상태(층고·엘리베이터 연결 등)는 공공데이터에 없음</div>'
@@ -372,7 +391,7 @@ function showDetail(i) {
 // 접힌 상세 필터에도 켜진 조건이 보이게
 function filterSum() {
   const v = id => +$(id).value;
-  $('#fSum').textContent = [v('#build') && `${v('#build')}년↑`, v('#size') && `${v('#size').toLocaleString()}세대↑`, v('#park') && `주차 ${v('#park')}대↑`, $('#edu').value !== '' && `학군 ${+$('#edu').value ? '+' + $('#edu').value * 100 + '%↑' : '전입>전출'}`,
+  $('#fSum').textContent = [v('#build') && `${v('#build')}년↑`, v('#size') && `${v('#size').toLocaleString()}세대↑`, v('#park') && `주차 ${v('#park')}대↑`, v('#edu') && `학군 상위 ${v('#edu')}%`,
     $('#noDirect').checked && '직거래 제외', $('#noLow').checked && '저층 제외', v('#minN') && `1년 ${v('#minN')}건↑`].filter(Boolean).join(' · ') || '(조건 없음)';
   $('#favN').textContent = `(${Object.keys(FAV).length})`;
 }
@@ -396,7 +415,7 @@ if (location.hash.startsWith('#fav=') || location.hash.startsWith('#by=')) {
   history.replaceState(null, '', location.pathname);
 }
 fetch('data.json').then(r => r.json()).then(d => {
-  HH = d.hh || {}; INFO = d.info || {}; GEO = d.geo || {}; SCH = d.schools || {};
+  HH = d.hh || {}; INFO = d.info || {}; GEO = d.geo || {}; SCH = d.schools || {}; rankEdu();
   if (Object.keys(HH).length && localStorage.getItem('size') == null) $('#size').value = '300'; // 세대수 있으면 기본 300세대↑
   ROWS = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]])));
   $('#updated').textContent = d.updated ? new Date(d.updated).toLocaleString('ko-KR') : '아직 데이터 없음 (API 키 반영 대기)';
