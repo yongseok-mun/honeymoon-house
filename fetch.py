@@ -14,6 +14,7 @@ LIST_URL = "https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4" 
 INFO_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5"  # 공동주택 기본정보(세대수)
 DTL_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusDtlInfoV5"  # 상세정보(주차·역·학교)
 GEO_URL = "https://dapi.kakao.com/v2/local/search/address.json"  # 카카오 주소 → 좌표 (지도용, 선택)
+SCHOOL_URL = "https://www.schoolinfo.go.kr/openApi.do"  # 학교알리미 (학군: 전입·전출 학생 수)
 CACHE = "kapt_cache.json"  # 세대수는 거의 안 바뀌니 단지코드별로 캐시, 새 단지만 조회
 COLS = ["gu", "dong", "apt", "area", "price", "date", "floor", "build", "direct"]  # direct: 1=직거래
 
@@ -183,6 +184,65 @@ def geocode(cache, key, lookup=kakao_geo):
         v["lat"], v["lng"] = p or (None, None)
 
 
+SCHOOL_KIND = {"02": "초", "03": "중"}
+
+
+def school_stats(key, year):
+    """구별 초·중학교의 1년 전입·전출·재학생 수. 공시 전이면 전년도. 진학률(apiType 52)은 공개 API에 데이터가 없어 대신 씀."""
+    out = {}
+    for lawd, gu in GU.items():
+        for kc, kind in SCHOOL_KIND.items():
+            for y in (year, year - 1):
+                d = json.loads(http(SCHOOL_URL, {"apiKey": key, "apiType": "10", "pbanYr": y, "schulKndCode": kc, "sidoCode": "11", "sggCode": lawd}))
+                if d.get("resultCode") == "success" and d.get("list"):
+                    break
+            else:
+                raise RuntimeError(f"학교알리미 {gu} {kind}: {d.get('resultMsg')}")
+            for s in d["list"]:
+                if num(s.get("STDNT_SUM")):
+                    out[s["SCHUL_NM"]] = {"k": kind, "gu": gu, "in": num(s.get("MVIN_SUM")), "out": num(s.get("MVT_SUM")), "n": num(s.get("STDNT_SUM")), "y": y}
+    return out
+
+
+def school_keys(name):
+    """'서울목동초등학교' → {'서울목동', '목동'}, '서울여자중학교' → {'서울여자', '서울여', '여자'}"""
+    base = re.sub(r"(초등학교|중학교)$", "", name)
+    keys = {base, base.replace("여자", "여")}
+    return keys | {k[2:] for k in keys if k.startswith("서울") and len(k) > 3}
+
+
+EDU = re.compile(r"(초등학교|중학교)\(([^)]*)\)")
+
+
+def link_schools(edu, gu, schools):
+    """K-apt 학교 표기 '초등학교(목운, 목동) 중학교(서울여)' → 학교알리미 학교명 목록. 애매하면(구 안에서도 여럿) 뺌."""
+    idx = {}
+    for nm, s in schools.items():
+        for k in school_keys(nm):
+            idx.setdefault((s["k"], k), []).append(nm)
+    out = []
+    for level, names in EDU.findall(edu or ""):
+        kind, short = level[0], level[0]  # 초/중: 약칭 접미사('염리초', '숭문중')
+        for t in filter(None, (x.strip() for x in names.split(","))):
+            if re.search(r"(초등학교|중학교|고등학교)$", t) and not t.endswith(level):
+                continue  # '초등학교(목동중학교)'처럼 학교급이 어긋나면 버림
+            full = [n for n in (t, "서울" + t) if schools.get(n, {}).get("k") == kind]
+            if full:  # 정식 이름이 그대로 있으면 그게 우선 (신정초등학교 ≠ 서울신정초등학교)
+                pick = full[0]
+            else:
+                cands = []
+                for v in (t, re.sub(f"({level}|{short})$", "", t)):  # 원문 먼저('윤중'), 없을 때만 접미사 제거
+                    v = re.sub(f"{level}$", "", v)
+                    cands = idx.get((kind, v)) or idx.get((kind, v.replace("여자", "여"))) or idx.get((kind, "서울" + v)) or []
+                    if cands:
+                        break
+                same = [c for c in cands if schools[c]["gu"] == gu]
+                pick = cands[0] if len(cands) == 1 else same[0] if len(same) == 1 else None
+            if pick and pick not in out:
+                out.append(pick)
+    return out
+
+
 def households(key, lots):
     """세대수 수집. 실패해도 실거래 수집은 막지 않고 캐시로 매칭."""
     cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
@@ -256,10 +316,25 @@ def main():
         geocode(cache, os.environ["KAKAO_KEY"].strip())
         save_cache(cache)
     geo = {k: [cache[c]["lat"], cache[c]["lng"]] for k, c in codes.items() if cache[c].get("lat")}
-    print("세대수 매칭", len(hh), "상세정보", len(info), "좌표", len(geo), "/", len(lots), file=sys.stderr)
+    schools, fresh = {}, False
+    if os.environ.get("SCHOOL_KEY", "").strip():
+        try:
+            schools = school_stats(os.environ["SCHOOL_KEY"].strip(), datetime.now(timezone(timedelta(hours=9))).year)
+            fresh = True
+        except (RuntimeError, OSError, ValueError, KeyError) as e:
+            print("학교 정보 수집 실패, 이전 값 사용:", str(e)[:200], file=sys.stderr)
+    if not schools and os.path.exists("data.json"):  # 실패해도 어제 학군 정보는 유지
+        schools = json.load(open("data.json")).get("schools", {})
+    for k, c in codes.items():
+        if k in info:
+            info[k]["sch"] = link_schools(cache[c].get("edu"), cache[c]["gu"], schools)
+    if fresh:  # 새로 받았을 때만 쓰는 학교로 줄임. 실패해서 재사용할 땐 통째로 보존(줄이면 다음에 엉뚱한 학교로 연결될 수 있음)
+        used = {n for v in info.values() for n in v.get("sch", [])}
+        schools = {n: s for n, s in schools.items() if n in used}
+    print("세대수 매칭", len(hh), "상세정보", len(info), "좌표", len(geo), "학교 연결", sum(bool(v.get("sch")) for v in info.values()), "/", len(lots), file=sys.stderr)
     with open("data.json.tmp", "w") as f:
         json.dump({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
-                   "cols": COLS, "rows": rows, "hh": hh, "info": info, "geo": geo}, f, ensure_ascii=False, separators=(",", ":"))
+                   "cols": COLS, "rows": rows, "hh": hh, "info": info, "geo": geo, "schools": schools}, f, ensure_ascii=False, separators=(",", ":"))
     os.replace("data.json.tmp", "data.json")  # 쓰다 실패해도 잘린 파일이 남지 않게
 
 
