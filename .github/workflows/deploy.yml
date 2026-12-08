@@ -1,33 +1,52 @@
 name: deploy
 on:
   push: { branches: [main] }
-  schedule: [{ cron: "0 21 * * *" }]  # 매일 06:00 KST
+  schedule: [{ cron: "0 21 * * *" }]
   workflow_dispatch:
-permissions: { contents: write, pages: write, id-token: write }
-concurrency: { group: pages, cancel-in-progress: false }
+    inputs:
+      full_refresh:
+        description: "최근 60개월 전체 다시 수집"
+        type: boolean
+        default: false
+permissions: { contents: read }
 jobs:
-  deploy:
+  collect:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 75
+    concurrency: { group: house-data, cancel-in-progress: false }
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - run: python3 test_fetch.py
+      - run: python3 -u fetch.py
+        env:
+          MOLIT_KEY: "${{ secrets.MOLIT_KEY }}"
+          KAKAO_KEY: "${{ secrets.KAKAO_KEY }}"
+          SCHOOL_KEY: "${{ secrets.SCHOOL_KEY }}"
+          NEIS_KEY: "${{ secrets.NEIS_KEY }}"
+          FULL_REFRESH: "${{ inputs.full_refresh }}"
+      - run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add data.json kapt_cache.json
+          if ! git diff --cached --quiet; then
+            git commit -m "data $(date +%F)"
+            git pull --rebase origin main
+            git push origin main
+          fi
+  deploy:
+    needs: collect
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    concurrency: { group: pages, cancel-in-progress: false }
+    permissions: { contents: read, pages: write, id-token: write }
     environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
-        with: { ref: main }  # 옛 실행을 재실행해도 최신 코드로 수집·배포
+        with: { ref: main }
       - run: python3 test_fetch.py
-      # 수집 실패해도 페이지는 배포 (이전 data.json 유지, fetch.py는 성공 시에만 파일을 씀)
-      - id: fetch
-        continue-on-error: true
-        run: python3 fetch.py
-        env: { MOLIT_KEY: "${{ secrets.MOLIT_KEY }}", KAKAO_KEY: "${{ secrets.KAKAO_KEY }}", SCHOOL_KEY: "${{ secrets.SCHOOL_KEY }}", NEIS_KEY: "${{ secrets.NEIS_KEY }}" }
-      # data.json 커밋: 저장소 활동이 있어야 60일 후 스케줄이 꺼지지 않음 (GITHUB_TOKEN 푸시는 이 워크플로를 재실행하지 않음)
-      # 최신 main 위에 데이터 파일만 커밋 (재실행·동시 실행 때 push 거절 방지, 코드 파일은 건드리지 않음). 실패해도 배포는 진행
-      - if: steps.fetch.outcome == 'success'
-        continue-on-error: true
-        run: |
-          git config user.name github-actions
-          git config user.email github-actions@users.noreply.github.com
-          git fetch -q origin main && git reset -q origin/main
-          git add data.json kapt_cache.json
-          git diff --cached --quiet || { git commit -m "data $(date +%F)" && git push; }
       - run: |
           mkdir _site && cp index.html _site/
           cp data.json _site/ 2>/dev/null || echo '{"updated":null,"cols":[],"rows":[]}' > _site/data.json

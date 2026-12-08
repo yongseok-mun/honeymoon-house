@@ -396,9 +396,19 @@ def households(key, lots):
 
 def main():
     key = urllib.parse.unquote(os.environ["MOLIT_KEY"].strip())  # Encoding/Decoding 키 둘 다 허용
-    rows, lots = [], {}
+    previous = json.load(open("data.json")) if os.path.exists("data.json") else {}
+    window = months(MONTHS)
+    old_rows = previous.get("rows", [])
+    incremental = (os.environ.get("FULL_REFRESH") != "true" and previous.get("cols") == COLS
+                   and {r[0] for r in old_rows} >= set(TRADE_GU.values()))
+    periods = window[:3] if incremental else window
+    start = periods[-1][:4] + "-" + periods[-1][4:]
+    oldest = window[-1][:4] + "-" + window[-1][4:]
+    rows = [r for r in old_rows if oldest <= r[5][:7] < start] if incremental else []
+    lots = {}
+    print(f"실거래 {len(periods)}개월 수집", file=sys.stderr)
     for lawd, gu in TRADE_GU.items():
-        for ym in months(MONTHS):
+        for ym in periods:
             page = 1
             while True:
                 page_lots = {}
@@ -411,7 +421,7 @@ def main():
                 if page * 1000 >= total:
                     break
                 page += 1
-        print(gu, "done", len(rows), file=sys.stderr)
+        print(f"{gu} 수집 완료 · 누적 {len(rows)}건", file=sys.stderr)
     codes = households(key, lots)
     cache = json.load(open(CACHE))
     hh = {k: cache[c]["hh"] for k, c in codes.items() if cache[c]["hh"]}
@@ -420,7 +430,10 @@ def main():
         geocode(cache, os.environ["KAKAO_KEY"].strip())
         save_cache(cache)
     geo = {k: [cache[c]["lat"], cache[c]["lng"]] for k, c in codes.items() if cache[c].get("lat")}
-    previous = json.load(open("data.json")) if os.path.exists("data.json") else {}
+    if incremental:
+        historical = {"|".join(r[:3]) for r in rows} - {"|".join(k) for k in lots}
+        for name, current in (("hh", hh), ("info", info), ("geo", geo)):
+            current.update({k: v for k, v in previous.get(name, {}).items() if k in historical})
     acad = previous.get("acad", {})
     if neis_key := os.environ.get("NEIS_KEY", "").strip():
         try:
