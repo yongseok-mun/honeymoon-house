@@ -18,18 +18,15 @@ jobs:
                   return json.loads(t)
               except ValueError:
                   print("JSON 아님:", t[:500]); return None
-          tries = [("52 고등 강서 2025", dict(apiType="52", pbanYr="2025", schulKndCode="04", sidoCode="11", sggCode="11500")),
-                   ("51 중 강서 2025", dict(apiType="51", pbanYr="2025", schulKndCode="03", sidoCode="11", sggCode="11500")),
-                   ("63 중 강서 2025", dict(apiType="63", pbanYr="2025", schulKndCode="03", sidoCode="11", sggCode="11500")),
-                   ("52 중 강서 2025 시도1100000000", dict(apiType="52", pbanYr="2025", schulKndCode="03", sidoCode="1100000000", sggCode="1150000000")),
-                   ("52 중 마포 2025", dict(apiType="52", pbanYr="2025", schulKndCode="03", sidoCode="11", sggCode="11440")),
-                   ("52 중 강남 2025", dict(apiType="52", pbanYr="2025", schulKndCode="03", sidoCode="11", sggCode="11680"))]
+          tries = [("10 중 양천 2025", dict(apiType="10", pbanYr="2025", schulKndCode="03", sidoCode="11", sggCode="11470")),
+                   ("10 초 양천 2025", dict(apiType="10", pbanYr="2025", schulKndCode="02", sidoCode="11", sggCode="11470")),
+                   ("09 중 양천 2025", dict(apiType="09", pbanYr="2025", schulKndCode="03", sidoCode="11", sggCode="11470"))]
           for name, p in tries:
               d = call(**p)
               if d is None: continue
               print("=====", name, "최상위 키:", list(d)[:10])
               lst = d.get("list") or next((v for v in d.values() if isinstance(v, list)), [])
               print("건수:", len(lst), "| 기타:", {k: v for k, v in d.items() if not isinstance(v, list)})
-              for x in lst[:2]:
+              for x in [y for y in lst if '목' in y.get('SCHUL_NM','') or '신' in y.get('SCHUL_NM','')][:3]:
                   print(json.dumps(x, ensure_ascii=False))
           EOF
