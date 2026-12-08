@@ -41,7 +41,7 @@
   .why { white-space:normal; font-size:12px; color:#16a34a; font-weight:400 }
   .terms { font-size:13px; color:var(--mute); margin:4px 0 8px } .terms summary { cursor:pointer } .terms dl { margin:6px 0 } .terms dt { font-weight:600; color:var(--fg) } .terms dd { margin:0 0 6px }
   #favOnlyL { font-weight:600; color:#e0245e }
-  @media (max-width:700px) { .filters { position:static }
+  @media (max-width:700px) {
     dialog#detail { margin:auto auto 0; border-radius:14px 14px 0 0; padding:0 12px 16px }
     #detail table { font-size:12px } #detail th, #detail td { padding:5px 4px; white-space:normal }
     #list td[data-l]::before { font-size:12px; font-weight:400 }
@@ -62,6 +62,38 @@
   #map { height:420px; border-radius:10px; border:1px solid var(--line); z-index:0 } .leaflet-tooltip { font:13px/1.4 -apple-system,sans-serif }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px }
   a { color:var(--accent) }
+  .content { min-width:0 } #fBtn, .fsheet-head, #fApply, .fback { display:none }
+  /* 상세: 넓은 화면은 오른쪽 드로어(뒤 목록을 계속 누를 수 있게 모달 아님), 폰은 아래 시트 */
+  @media (min-width:701px) {
+    dialog#detail { position:fixed; inset:0 0 0 auto; margin:0; width:min(640px, 100vw, max(480px, 42vw)); height:100vh; max-height:100vh; border-radius:14px 0 0 14px; box-shadow:-8px 0 30px rgba(0,0,0,.25); z-index:10 }
+    dialog#detail::backdrop { background:rgba(0,0,0,.25) }
+  }
+  @keyframes inR { from { transform:translateX(40px); opacity:0 } } @keyframes inU { from { transform:translateY(40px); opacity:0 } }
+  dialog#detail[open] { animation:inR .2s ease-out }
+  /* 넓은 화면: 필터를 왼쪽 사이드바로 고정 */
+  @media (min-width:1024px) {
+    main { max-width:1440px }
+    .layout { display:grid; grid-template-columns:270px minmax(0, 1fr); gap:24px; align-items:start }
+    .filters { flex-direction:column; flex-wrap:nowrap; gap:12px; position:sticky; top:0; max-height:100vh; overflow-y:auto; border-bottom:0; border-right:1px solid var(--line); padding:12px 12px 12px 0 }
+    .filters fieldset { flex-wrap:wrap; gap:4px 10px } .filters legend { float:none; width:100%; margin:0 }
+    .more-f[open] > div { flex-direction:column; gap:12px }
+    .filters .mute { display:block; font-size:12px; margin-left:22px }
+    .kpis { margin-top:12px }
+  }
+  /* 폰: 필터는 버튼으로 접고 아래에서 올라오는 시트로, 시세 카드는 가로로 넘기는 한 줄로 */
+  @media (max-width:700px) {
+    #fBtn { display:block; position:sticky; top:0; z-index:3; width:100%; margin:10px 0 0; padding:9px 12px; text-align:left; font-size:14px; background:var(--bg); border-radius:10px }
+    .filters { position:fixed !important; top:auto; left:0; right:0; bottom:0; z-index:20; max-height:85vh; overflow-y:auto; padding:0 16px 16px; border:0; border-radius:16px 16px 0 0; box-shadow:0 -8px 30px rgba(0,0,0,.3); transform:translateY(105%); transition:transform .22s ease-out; visibility:hidden }
+    body.fopen .filters { transform:none; visibility:visible }
+    .fsheet-head { display:flex; width:100%; justify-content:space-between; align-items:center; position:sticky; top:0; background:var(--bg); padding:12px 0 6px; z-index:1 }
+    #fApply { display:block; width:100%; padding:10px; font-size:15px; font-weight:700; background:var(--accent); color:var(--bg); border:0; border-radius:10px; position:sticky; bottom:0 }
+    body.fopen .fback { display:block; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:19 }
+    body.fopen { overflow:hidden }
+    .kpis { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scroll-padding:0 16px; gap:8px; margin:10px -16px 4px; padding:0 16px }
+    .kpi { flex:0 0 44%; scroll-snap-align:start; padding:8px 10px } .kpi .v { font-size:18px }
+    dialog#detail { max-height:92vh; width:100vw } dialog#detail[open] { animation-name:inU }
+  }
+  @media (prefers-reduced-motion:reduce) { dialog#detail[open] { animation:none } .filters { transition:none } }
 </style>
 </head>
 <body>
@@ -69,7 +101,10 @@
   <h1>신혼집 실거래가</h1>
   <div class="mute">국토교통부 아파트 매매 실거래가 · 해제거래 제외 · 업데이트 <span id="updated">-</span></div>
 
-  <div class="filters">
+  <button id="fBtn" type="button" aria-controls="filters" aria-expanded="false">필터</button>
+  <div class="layout">
+  <div class="filters" id="filters">
+    <div class="fsheet-head"><b>필터</b><button type="button" class="fClose" aria-label="필터 닫기">✕</button></div>
     <fieldset><legend>구</legend>
       <label><input type="checkbox" name="gu" value="강서구" checked>강서</label>
       <label><input type="checkbox" name="gu" value="양천구" checked>양천</label>
@@ -91,7 +126,10 @@
     <fieldset><legend>1년 거래</legend><input type="number" id="minN" min="0" placeholder="0">건 이상 <span class="mute">(소규모 단지 제외용)</span></fieldset>
     </div></details>
     <fieldset><label id="favOnlyL"><input type="checkbox" id="favOnly">♥ 찜 모아보기 <span id="favN"></span></label><button id="share" type="button">찜 공유 링크 복사</button></fieldset>
+    <button id="fApply" type="button" class="fClose">결과 보기</button>
   </div>
+  <div class="fback fClose" aria-hidden="true"></div>
+  <div class="content">
 
   <div class="kpis" id="kpi"></div>
 
@@ -103,7 +141,7 @@
     <dt>6개월 변동</dt><dd>최근 6개월 중위가 ÷ 그 전 6개월 중위가.</dd>
     <dt>전고점 대비</dt><dd>지난 5년 중 ㎡당 가격이 가장 높았던 달(거래 2건 이상인 달)과 비교해 지금 얼마나 낮은지. '신고가권' = 거의 최고가.</dd>
     <dt>오래된 시세</dt><dd>최근 6개월 거래가 없어 마지막 3건으로 계산한 가격. 지금 시세와 다를 수 있어 ★추천과 예산 안 개수에서 뺌.</dd>
-    <dt>학군 수요</dt><dd>단지 근처 초·중학교(K-apt 기재)를 합쳐 1년간 (전입 학생 − 전출 학생) ÷ 재학생. 학교알리미 최신 공시 기준(상세에 공시연도 표시). +면 이사 오는 학생이 더 많다는 뜻 = 학군 수요가 높음. 특목고 진학률은 공개 API에 없어 대신 씀. 추천 점수엔 안 들어감.</dd>
+    <dt>학군 상위 N%</dt><dd>단지 근처 초·중학교(K-apt 기재)의 1년간 순전입률((전학 온 학생 − 전학 간 학생) ÷ 재학생)을 초등은 초등끼리, 중학교는 중학교끼리 순위를 매겨 합친 뒤, 4개 구 단지 중 몇 등인지 백분율로 표시. 학교알리미 최신 공시 기준. 특목고 진학률은 공개 API에 없어 대신 씀. 추천 점수엔 안 들어감.</dd>
     <dt>공급평형</dt><dd>흔히 말하는 '34평' 같은 평형. 실거래 자료엔 전용면적만 있어 전용 × 1.33으로 추정.</dd>
     <dt>3개월 이동 중위</dt><dd>추이 그래프의 각 달 값 = 그 달 포함 최근 3개월 거래의 중위가. 거래가 적은 달의 출렁임을 줄임.</dd>
   </dl></details>
@@ -124,7 +162,7 @@
   <div class="chart"><canvas id="trend"></canvas></div>
 
 
-  <dialog id="detail">
+  <dialog id="detail" aria-labelledby="dTitle">
     <div class="dhead"><div><h2 id="dTitle"></h2><div class="mute" id="dLinks"></div></div><button class="close" id="dClose" type="button">닫기 ✕</button></div>
     <div id="dInfo" class="dinfo"></div>
     <div class="scroll"><table><thead><tr><th>면적 (공급평형 · 전용)</th><th>1년 거래</th><th>1년 중위</th><th>최근 거래</th></tr></thead><tbody id="dAreas"></tbody></table></div>
@@ -133,6 +171,7 @@
     <div class="chart"><canvas id="cx"></canvas></div>
     <div class="scroll"><table><thead><tr><th>계약일</th><th>면적 (공급평형 · 전용)</th><th>층</th><th>거래가</th></tr></thead><tbody id="dRows"></tbody></table></div>
   </dialog>
+  </div></div>
   <p class="mute">공급평형은 전용면적 × 1.33 기준 추정치입니다(실거래 자료에는 전용면적만 있음). 정확한 공급면적은 네이버 부동산에서 확인하세요.<br>통근시간은 법정동 기준 대중교통 대략 추정치입니다. index.html의 COMMUTE 표를 직접 고쳐 쓰세요.</p>
 </main>
 <script>
@@ -238,7 +277,7 @@ const monthsAgo = (iso, n) => {
   return t.toISOString().slice(0, 8) + String(Math.min(d, dim)).padStart(2, '0');
 };
 function drawList(rows) {
-  if (!rows.length) { groups = []; drawMap(); if ($('#kpiBudget')) $('#kpiBudget').textContent = '0곳'; $('#more').hidden = true; $('#list').innerHTML = '<tr><td colspan="11">조건에 맞는 거래 없음</td></tr>'; return; }
+  if (!rows.length) { groups = []; $('#fApply').textContent = '결과 0곳'; drawMap(); if ($('#kpiBudget')) $('#kpiBudget').textContent = '0곳'; $('#more').hidden = true; $('#list').innerHTML = '<tr><td colspan="11">조건에 맞는 거래 없음</td></tr>'; return; }
   const last = rows.reduce((m, r) => r.date > m ? r.date : m, '');
   const c6 = monthsAgo(last, 6), c12 = monthsAgo(last, 12), B = budget();
   const map = new Map(), all = new Map();
@@ -298,6 +337,7 @@ function drawList(rows) {
   let rank = 0;
   for (const g of groups) g.star = !g.over && !g.stale && rank++ < 10; // ★는 정렬과 무관하게 점수 상위 10곳 (최근 거래 있는 예산 안 단지만)
   if ($('#kpiBudget')) $('#kpiBudget').textContent = groups.filter(g => !g.over && !g.stale).length.toLocaleString() + '곳';
+  $('#fApply').textContent = `결과 ${groups.length.toLocaleString()}곳 보기`;
   SHOW = 20; renderList();
 }
 
@@ -353,8 +393,8 @@ function showDetail(i) {
   document.querySelectorAll('#list tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.i == i));
   $('#dTitle').textContent = `${g.apt} · ${g.gu} ${g.dong}`;
   $('#dTitle').insertAdjacentHTML('beforeend', `<div class="mute area" style="font-size:13px;font-weight:400">${g.hh ? g.hh.toLocaleString() + '세대 · ' : ''}선택: ${areaHtml(g.ar)}</div>`);
-  if (!$('#detail').open) $('#detail').showModal(); // 그래프 크기 계산 전에 열어둠
-  $('#detail').scrollTop = 0;
+  if (!$('#detail').open) WIDE.matches ? $('#detail').show() : $('#detail').showModal(); // 그래프 크기 계산 전에 열어둠. 넓은 화면은 뒤 목록을 누를 수 있게 모달 아님
+  $('#detail').scrollTop = 0; $('#dClose').focus({ preventScroll: true });
   const q = encodeURIComponent(`${g.gu} ${g.dong} ${g.apt}`);
   // 네이버 부동산 모바일 검색: '동 단지명'이 유일하면 단지 상세로 바로 이동, 겹치면 검색 결과 목록
   $('#dLinks').innerHTML = `<a href="https://m.land.naver.com/search/result/${encodeURIComponent(g.dong + ' ' + g.apt)}" target="_blank" rel="noopener"><b>네이버 부동산 (매물)</b></a> · <a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버 지도</a> · <a href="https://map.kakao.com/?q=${q}" target="_blank" rel="noopener">카카오맵</a> · 거래 ${T.length}건`;
@@ -389,13 +429,27 @@ function showDetail(i) {
 }
 
 // 접힌 상세 필터에도 켜진 조건이 보이게
+const WIDE = matchMedia('(min-width:1200px)'), PHONE = matchMedia('(max-width:700px)');
+function setSheet(on) {
+  const was = document.body.classList.contains('fopen');
+  document.body.classList.toggle('fopen', on); $('#fBtn').setAttribute('aria-expanded', on);
+  $('.content').inert = on; $('#fBtn').inert = on; // 시트가 열리면 뒤 화면으로 탭 이동 막기
+  if (on) $('#filters .fClose').focus(); else if (was) $('#fBtn').focus({ preventScroll: true });
+}
 function filterSum() {
   const v = id => +$(id).value;
   $('#fSum').textContent = [v('#build') && `${v('#build')}년↑`, v('#size') && `${v('#size').toLocaleString()}세대↑`, v('#park') && `주차 ${v('#park')}대↑`, v('#edu') && `학군 상위 ${v('#edu')}%`,
     $('#noDirect').checked && '직거래 제외', $('#noLow').checked && '저층 제외', v('#minN') && `1년 ${v('#minN')}건↑`].filter(Boolean).join(' · ') || '(조건 없음)';
   $('#favN').textContent = `(${Object.keys(FAV).length})`;
+  const gus = [...document.querySelectorAll('[name=gu]:checked')].map(e => e.parentElement.textContent.trim());
+  $('#fBtn').textContent = `⚙ 필터 · ${gus.length === 4 ? '4개 구' : gus.join('·') || '구 없음'} · 예산 ${isFinite(budget()) ? budget() / 10000 + '억' : '제한없음'}${$('#favOnly').checked ? ' · 찜만' : ''} · ${$('#fSum').textContent}`;
 }
-function render() { const rows = filtered(); filterSum(); drawTrend(); drawList(rows); $('#detail').close(); }
+function render() {
+  const was = WIDE.matches && $('#detail').open && cur; // 넓은 화면은 드로어를 연 채 필터를 만질 수 있으니 보던 단지를 다시 연다
+  const rows = filtered(); filterSum(); drawTrend(); drawList(rows);
+  const j = was ? groups.findIndex(g => keyOf(g) === keyOf(was) && g.ar === was.ar) : -1;
+  j >= 0 ? showDetail(j) : $('#detail').close();
+}
 
 // 메모 합치기: '---'로 나뉜 조각 중 내게 없는 것만 [보낸사람] 붙여 추가 (주고받아도 중복·이중 이름 안 생김)
 const SEP = '\n---\n', unlabel = p => p.replace(/^\[[^\]]*\] /, '');
@@ -431,6 +485,13 @@ fetch('data.json').then(r => r.json()).then(d => {
     const url = location.origin + location.pathname + '#' + new URLSearchParams({ by: me || '', fav: JSON.stringify(FAV) });
     try { await navigator.clipboard.writeText(url); alert(`찜 ${Object.keys(FAV).length}곳 링크를 복사했어요. 카톡으로 보내면 상대 기기에 합쳐져요.`); } catch { prompt('이 링크를 복사하세요', url); } });
   $('#dClose').addEventListener('click', () => $('#detail').close());
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#detail').close(); setSheet(false); } }); // 드로어는 모달이 아니라 직접 처리
+  $('#fBtn').addEventListener('click', () => setSheet(true));
+  addEventListener('resize', () => { // 화면 폭 경계를 넘으면 열린 상태를 정리 (모달 방식·시트 모양이 바뀜)
+    if ($('#detail').open && $('#detail').matches(':modal') === WIDE.matches) $('#detail').close();
+    if (!PHONE.matches && document.body.classList.contains('fopen')) setSheet(false);
+  });
+  document.querySelectorAll('.fClose').forEach(b => b.addEventListener('click', () => setSheet(false)));
   $('#detail').addEventListener('click', e => { const r = $('#detail').getBoundingClientRect(); if (e.target === $('#detail') && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) $('#detail').close(); }); // 바깥(어두운 곳) 누르면 닫기
   $('#map').addEventListener('click', e => { const a = e.target.closest('a[data-i]'); if (a) { e.preventDefault(); map.closePopup(); showDetail(+a.dataset.i); } });
   $('#list').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr) showDetail(+tr.dataset.i); });
