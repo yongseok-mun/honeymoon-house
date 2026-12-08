@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from fetch import months, parse
 
@@ -97,4 +98,52 @@ def boom(q, k): raise OSError("401")
 gc2 = {"G1": {"gu": "강서구", "addr": "서울특별시 강서구 마곡동 748 x"}}
 geocode(gc2, "k", boom)
 assert "lat" not in gc2["G1"]  # 키 오류면 '못 찾음'으로 기록하지 않음 → 키 고치면 다시 시도
+from unittest.mock import patch
+from fetch import academy_counts, academy_dong, class_sizes
+
+academy = {"ACA_INSTI_SC_NM": "학원", "ADMST_ZONE_NM": "양천구", "REG_STTUS_NM": "개원", "REALM_SC_NM": "입시.검정 및 보습",
+           "FA_RDNMA": "서울특별시 양천구 목동동로 100", "ACA_ASNUM": "123"}
+assert academy_dong({**academy, "FA_RDNDA": "상가 213호 (신정동, 목동13단지)"}, "양천구", {"신정동", "목동"}) == "신정동"
+assert academy_dong({**academy, "FA_RDNDA": "(목1동)"}, "양천구", {"목동"}) == "목동"
+assert academy_dong({**academy, "FA_RDNDA": "(목동)", "ACA_INSTI_SC_NM": "교습소"}, "양천구", {"목동"}) is None
+assert academy_dong(academy, "양천구", {"목동"}) is None  # 도로명만으로 동을 추정하지 않음
+assert academy_dong({**academy, "FA_RDNDA": "(목동, 신정동)"}, "양천구", {"목동", "신정동"}) is None
+assert academy_dong({**academy, "FA_RDNDA": "(목동)", "REG_STTUS_NM": "폐원"}, "양천구", {"목동"}) is None
+assert academy_dong({**academy, "FA_RDNDA": "(목동)", "REALM_SC_NM": "예능"}, "양천구", {"목동"}) is None
+assert academy_dong({**academy, "ADMST_ZONE_NM": "영등포구", "FA_RDNMA": "서울 영등포구 당산로 1",
+                     "FA_RDNDA": "(당산동1가)"}, "영등포구", {"당산동", "당산동1가"}) == "당산동1가"
+
+def academy_response(rows, total):
+    return json.dumps({"acaInsTiInfo": [{"head": [{"list_total_count": total}, {"RESULT": {"CODE": "INFO-000"}}]},
+                                       {"row": rows}]})
+
+page = [{**academy, "ACA_ASNUM": str(i + 1), "FA_RDNDA": "(목동)"} for i in range(1001)]
+with patch("fetch.GU", {"11470": "양천구"}), patch("fetch.http", side_effect=[
+        academy_response(page[:1000], 1001), academy_response(page[1000:], 1001)]) as request:
+    assert academy_counts("키", [("양천구", "목동"), ("양천구", "신정동")]) == {"양천구|목동": 1001}
+    assert [call.args[1]["pIndex"] for call in request.call_args_list] == [1, 2]
+with patch("fetch.GU", {"11470": "양천구"}), patch("fetch.http", return_value=academy_response([], 1)):
+    try:
+        academy_counts("키", [("양천구", "목동")])
+        raise AssertionError("불완전한 학원 목록 처리 실패")
+    except RuntimeError:
+        pass
+
+with patch("fetch.http", return_value=json.dumps({"resultCode": "success", "list": [
+        {"SCHUL_CODE": "A", "COL_C_SUM": "3", "COL_S_SUM": "74"},
+        {"SCHUL_CODE": "B", "COL_C_SUM": 0, "COL_S_SUM": 9}]})) as request:
+    assert class_sizes("키", {"pbanYr": 2026}) == {"A": 24.7}
+    assert request.call_args.args[1]["apiType"] == "09"
+
+from fetch import TRADE_GU, trade_area, school_stats
+assert TRADE_GU["41196"] == "부천 오정구"
+assert trade_area("41196", "202312") == "41190"
+assert trade_area("41196", "202401") == "41196"
+assert trade_area("11530", "202312") == "11530"
+with patch("fetch.GU", {"11470": "양천구"}), patch("fetch.SCHOOL_KIND", {"02": "초"}), patch(
+        "fetch.http", return_value=json.dumps({"resultCode": "success", "list": [
+            {"SCHUL_CODE": "A", "SCHUL_NM": "학교", "STDNT_SUM": 74}]})), patch(
+        "fetch.class_sizes", side_effect=[RuntimeError(), {"A": 24.7}]):
+    result = school_stats("키", 2026)["학교"]
+    assert (result["y"], result["cls"], result["cls_y"]) == (2026, 24.7, 2025)
 print("ok")

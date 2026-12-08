@@ -20,6 +20,7 @@
   .dinfo { margin:8px 0; font-size:14px; line-height:1.8 } .dinfo b { display:inline-block; min-width:64px; color:var(--mute); font-weight:500 }
   .more-f summary { cursor:pointer; font-weight:600; font-size:13px }
   .more-f[open] > div { display:flex; flex-wrap:wrap; gap:8px 20px; margin-top:8px }
+  .filters fieldset.regions { flex-wrap:wrap }
   .filters legend { float:left; margin-right:6px; font-weight:600; font-size:13px }
   select { font:inherit; padding:3px; background:transparent; color:inherit; border:1px solid var(--line); border-radius:6px }
   .big { color:#16a34a; font-size:12px } .small { color:var(--mute); font-size:12px }
@@ -107,11 +108,16 @@
   <div class="layout">
   <div class="filters" id="filters">
     <div class="fsheet-head"><b>필터</b><button type="button" class="fClose" aria-label="필터 닫기">✕</button></div>
-    <fieldset><legend>구</legend>
+    <fieldset class="regions"><legend>지역</legend>
       <label><input type="checkbox" name="gu" value="강서구" checked>강서</label>
       <label><input type="checkbox" name="gu" value="양천구" checked>양천</label>
       <label><input type="checkbox" name="gu" value="마포구" checked>마포</label>
       <label><input type="checkbox" name="gu" value="영등포구" checked>영등포</label>
+      <label><input type="checkbox" name="gu" value="서대문구">서대문</label>
+      <label><input type="checkbox" name="gu" value="동작구">동작</label>
+      <label><input type="checkbox" name="gu" value="금천구">금천</label>
+      <label><input type="checkbox" name="gu" value="구로구">구로</label>
+      <label title="대장동·오정동·원종동·삼정동"><input type="checkbox" name="gu" value="부천 오정구">부천 대장 일대</label>
     </fieldset>
     <fieldset><legend>평형</legend>
       <label><input type="checkbox" name="band" value="20" checked>20평대 <span class="mute">(전용 49~66㎡ · 공급 ≈20~26평형)</span></label>
@@ -187,16 +193,16 @@ const COMMUTE = {
            상암동:35, 성산동:35, 중동:35, 아현동:35, 동교동:35, 신수동:35, 현석동:35, 창전동:35, 구수동:35, 염리동:37, 대흥동:37, 연남동:38, 노고산동:38 },
 };
 const DEFAULT_MIN = 35;
-const GU_COLOR = { 강서구:'#2f6fde', 양천구:'#16a34a', 마포구:'#e0a100', 영등포구:'#d63b3b' };
+const GU_COLOR = { 강서구:'#2f6fde', 양천구:'#16a34a', 마포구:'#e0a100', 영등포구:'#d63b3b', 서대문구:'#7858c5', 동작구:'#087f9c', 금천구:'#a04e18', 구로구:'#9c397d', '부천 오정구':'#405a67' };
 
 const $ = s => document.querySelector(s);
 const eok = v => (v / 10000).toFixed(2).replace(/\.?0+$/, '') + '억';
 const med = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
-const commute = (gu, dong) => { const t = COMMUTE[gu] || {}; const k = Object.keys(t).filter(k => dong.startsWith(k)).sort((a, b) => b.length - a.length)[0]; return k ? t[k] : DEFAULT_MIN; };
+const commute = (gu, dong) => { const t = COMMUTE[gu] || {}; const k = Object.keys(t).filter(k => dong.startsWith(k)).sort((a, b) => b.length - a.length)[0]; return k ? t[k] : COMMUTE[gu] ? DEFAULT_MIN : null; };
 const norm = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 0.5;
 
-let HH = {}, INFO = {}, GEO = {}, SCH = {}, map, mapLayer, ROWS = [], trend, cx, groups = [], cur;
+let HH = {}, INFO = {}, GEO = {}, SCH = {}, ACAD = {}, map, mapLayer, ROWS = [], trend, cx, groups = [], cur;
 // 찜·메모: { "구|동|단지": "메모" } 를 이 기기 localStorage에 저장, 공유는 URL #fav= 로 주고받아 합침
 // shortcut: 기기 간 자동 동기화 없음(링크로 수동 병합), 불편해지면 공유 저장소(시트 등)로 교체
 const FAV = JSON.parse(localStorage.getItem('fav') || '{}');
@@ -281,7 +287,7 @@ const monthsAgo = (iso, n) => {
   return t.toISOString().slice(0, 8) + String(Math.min(d, dim)).padStart(2, '0');
 };
 function drawList(rows) {
-  if (!rows.length) { groups = []; $('#fApply').textContent = '결과 0곳'; drawMap(); if ($('#kpiBudget')) $('#kpiBudget').textContent = '0곳'; $('#more').hidden = true; $('#list').innerHTML = '<tr><td colspan="11">조건에 맞는 거래 없음</td></tr>'; return; }
+  if (!rows.length) { groups = []; $('#fApply').textContent = '결과 0곳'; drawMap(); if ($('#kpiBudget')) $('#kpiBudget').textContent = '0곳'; $('#more').hidden = true; $('#list').innerHTML = '<tr><td colspan="11">선택한 지역·조건에 실거래 자료가 없습니다.</td></tr>'; return; }
   const last = rows.reduce((m, r) => r.date > m ? r.date : m, '');
   const c6 = monthsAgo(last, 6), c12 = monthsAgo(last, 12), B = budget();
   const map = new Map(), all = new Map();
@@ -361,7 +367,7 @@ function renderList() {
     <td data-l="점수">${g.star ? '<span class="star">★</span> ' : ''}${g.score.toFixed(0)}</td><td>${keyOf(g) in FAV ? '<span class="fav">♥</span> ' : ''}${esc(g.apt)}<div class="why">${why(g)}</div></td><td class="area">${areaHtml(g.ar)}</td><td>${esc(g.gu.replace('구', ''))} ${esc(g.dong)}</td><td>${hhHtml(g.hh)}${g.ppk ? ` <span class="small">· 주차 ${g.ppk.toFixed(2)}대</span>` : ''}${g.eduTop != null ? ' ' + eduTag(g.eduTop) : ''}</td>
     <td data-l="${g.stale ? '최근 3건 중위' : '6개월 중위'}">${eok(g.price)}${g.stale ? ' <span class="tag" title="최근 6개월 거래 없음: 마지막 3건 기준이라 지금 시세와 다를 수 있음 · 추천·예산 집계 제외">오래된 시세</span>' : ''}${g.over ? ` <span class="tag">예산 +${((g.price / B - 1) * 100).toFixed(0)}%</span>` : ''}<div class="small">최근 ${eok(g.latest.price)} · ${g.latest.date.slice(2).replace(/-/g, '.')}</div></td><td data-l="6개월" class="${g.change > 0 ? 'up' : g.change < 0 ? 'down' : ''}">${g.change == null ? '-' : (g.change * 100).toFixed(1) + '%'}</td>
     <td data-l="전고점" title="전고점 ${g.peakMonth}">${g.fromPeak == null ? '-' : g.fromPeak > -0.005 ? '신고가권' : (g.fromPeak * 100).toFixed(1) + '%'}</td>
-    <td data-l="1년 거래">${g.n12}건</td><td data-l="준공">${g.build || '-'}</td><td data-l="통근">${g.min}분</td></tr>`).join('') || '<tr><td colspan="11">예산 안의 단지 없음</td></tr>';
+    <td data-l="1년 거래">${g.n12}건</td><td data-l="준공">${g.build || '-'}</td><td data-l="통근">${g.min == null ? '자료 없음' : g.min + '분'}</td></tr>`).join('') || '<tr><td colspan="11">예산·거래 건수·세대수 조건에 맞는 단지가 없습니다.</td></tr>';
   drawMap();
 }
 
@@ -402,18 +408,37 @@ function showDetail(i) {
   const q = encodeURIComponent(`${g.gu} ${g.dong} ${g.apt}`);
   // 네이버 부동산 모바일 검색: '동 단지명'이 유일하면 단지 상세로 바로 이동, 겹치면 검색 결과 목록
   $('#dLinks').innerHTML = `<a href="https://m.land.naver.com/search/result/${encodeURIComponent(g.dong + ' ' + g.apt)}" target="_blank" rel="noopener"><b>네이버 부동산 (매물)</b></a> · <a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버 지도</a> · <a href="https://map.kakao.com/?q=${q}" target="_blank" rel="noopener">카카오맵</a> · 거래 ${T.length}건`;
+  const blogUrl = new URL('https://search.naver.com/search.naver');
+  blogUrl.search = new URLSearchParams({ where: 'blog', query: `${g.gu} ${g.dong} ${g.apt} 임장 후기` });
+  const blog = document.createElement('a');
+  blog.href = blogUrl.href;
+  blog.target = '_blank';
+  blog.rel = 'noopener';
+  blog.textContent = '네이버 블로그 임장 후기 보기';
+  $('#dLinks').append(' · ', blog);
   const f = g.info;
   $('#dInfo').innerHTML = f ? [
     g.hh && `<b>세대수</b>${g.hh.toLocaleString()}세대`,
     f.pk && `<b>주차</b>${f.pk.toLocaleString()}대${g.ppk ? ` (세대당 ${g.ppk.toFixed(2)}대)` : ''} · 지하 ${Math.round(f.pku / f.pk * 100)}%${f.pku === f.pk ? ' · 지상 주차 없음' : ''}`,
     f.sub && `<b>지하철</b>${esc(f.sub)}${f.subt ? ` · 도보 ${esc(f.subt)}` : ''}`,
     f.bust && `<b>버스</b>정류장 ${esc(f.bust)}`,
-    g.sch.length ? `<b>학군 수요</b>${eduTag(g.eduTop)} 근처 학교 학생 100명당 1년에 ${per100(g.edu)} 순전입 <span class="mute">(전학 온 학생 − 전학 간 학생)</span><br>` + g.sch.map(s => `<b></b>${esc(s.nm)} <span class="mute">(${s.y ?? ''} 공시)</span> 전입 ${s.in} · 전출 ${s.out} · 재학 ${s.n.toLocaleString()} → 100명당 ${per100(s.r)}${s.rk ? ` <span class="mute">(4개 구 ${s.k === '중' ? '중학교' : '초등학교'} ${s.of}곳 중 ${s.tie ? '공동 ' : ''}${s.rk}위)</span>` : ''}`).join('<br>')
+    g.sch.length ? `<b>학군 수요</b>${eduTag(g.eduTop)} 근처 학교 학생 100명당 1년에 ${per100(g.edu)} 순전입 <span class="mute">(전학 온 학생 − 전학 간 학생)</span><br>` + g.sch.map(s => `<b></b>${esc(s.nm)} <span class="mute">(${s.y ?? ''} 공시)</span> 전입 ${s.in} · 전출 ${s.out} · 재학 ${s.n.toLocaleString()}${Number.isFinite(s.cls) ? ` · 학급당 ${s.cls.toLocaleString()}명${s.cls_y && s.cls_y !== s.y ? ` (${Number(s.cls_y)}년 공시)` : ''}` : ''} → 100명당 ${per100(s.r)}${s.rk ? ` <span class="mute">(4개 구 ${s.k === '중' ? '중학교' : '초등학교'} ${s.of}곳 중 ${s.tie ? '공동 ' : ''}${s.rk}위)</span>` : ''}`).join('<br>')
       : f.edu && `<b>학교</b>${esc(f.edu)}`,
     f.ev && `<b>전기차</b>충전기 ${f.ev}대`,
   ].filter(Boolean).join('<br>') + '<div class="mute">출처: 공동주택관리정보(K-apt) · 주차장 상태(층고·엘리베이터 연결 등)는 공공데이터에 없음</div>'
     : g.hh ? `<b>세대수</b>${g.hh.toLocaleString()}세대<div class="mute">주차·역 정보는 아직 수집 전 (다음 자동 업데이트 때 채워짐)</div>`
     : '<span class="mute">공동주택관리정보 미등록 단지 (주차·역 정보 없음)</span>';
+  const count = ACAD[`${g.gu}|${g.dong}`];
+  if (Number.isInteger(count) && count >= 0) {
+    const values = Object.values(ACAD);
+    const ahead = values.filter(n => n > count).length;
+    const tied = values.filter(n => n === count).length;
+    const top = Math.ceil(100 * (ahead + (tied + 1) / 2) / values.length);
+    const line = document.createElement('div');
+    line.textContent = `이 동네 보습·입시 학원 ${count.toLocaleString()}곳 (4개 구 집계 동네 중 상위 ${top}%)`;
+    line.title = '나이스 학원·교습소 정보 · 개원 상태인 입시·검정 및 보습 계열';
+    $('#dInfo').append(line);
+  }
   $('#favBtn').textContent = keyOf(g) in FAV ? '♥ 찜 해제' : '♡ 찜하기';
   $('#memo').value = FAV[keyOf(g)] ?? ''; $('#memoBy').textContent = window.memoMeta?.(keyOf(g)) || '';
   // 면적별 요약: 59/84 등 섞여서 생기는 착시 방지
@@ -446,7 +471,7 @@ function filterSum() {
     $('#noDirect').checked && '직거래 제외', $('#noLow').checked && '저층 제외', v('#minN') && `1년 ${v('#minN')}건↑`].filter(Boolean).join(' · ') || '(조건 없음)';
   $('#favN').textContent = `(${Object.keys(FAV).length})`;
   const gus = [...document.querySelectorAll('[name=gu]:checked')].map(e => e.parentElement.textContent.trim());
-  $('#fBtn').textContent = `⚙ 필터 · ${gus.length === 4 ? '4개 구' : gus.join('·') || '구 없음'} · 예산 ${isFinite(budget()) ? budget() / 10000 + '억' : '제한없음'}${$('#favOnly').checked ? ' · 찜만' : ''} · ${$('#fSum').textContent}`;
+  $('#fBtn').textContent = `⚙ 필터 · ${gus.join('·') || '구 없음'} · 예산 ${isFinite(budget()) ? budget() / 10000 + '억' : '제한없음'}${$('#favOnly').checked ? ' · 찜만' : ''} · ${$('#fSum').textContent}`;
 }
 function render() {
   const was = WIDE.matches && $('#detail').open && cur; // 넓은 화면은 드로어를 연 채 필터를 만질 수 있으니 보던 단지를 다시 연다
@@ -474,7 +499,7 @@ if (location.hash.startsWith('#fav=') || location.hash.startsWith('#by=')) {
   history.replaceState(null, '', location.pathname);
 }
 fetch('data.json').then(r => r.json()).then(d => {
-  HH = d.hh || {}; INFO = d.info || {}; GEO = d.geo || {}; SCH = d.schools || {}; rankEdu();
+  HH = d.hh || {}; INFO = d.info || {}; GEO = d.geo || {}; SCH = d.schools || {}; ACAD = d.acad || {}; rankEdu();
   if (Object.keys(HH).length && localStorage.getItem('size') == null) $('#size').value = '300'; // 세대수 있으면 기본 300세대↑
   ROWS = d.rows.map(r => Object.fromEntries(d.cols.map((c, i) => [c, r[i]])));
   $('#updated').textContent = d.updated ? new Date(d.updated).toLocaleString('ko-KR') : '아직 데이터 없음 (API 키 반영 대기)';

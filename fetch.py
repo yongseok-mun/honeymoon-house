@@ -8,6 +8,17 @@ from datetime import date, datetime, timedelta, timezone
 
 URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
 GU = {"11500": "강서구", "11470": "양천구", "11440": "마포구", "11560": "영등포구"}
+TRADE_GU = {**GU, "11410": "서대문구", "11590": "동작구", "11545": "금천구", "11530": "구로구",
+            "41196": "부천 오정구"}
+DAEJANG_AREA = {"대장동", "오정동", "원종동", "삼정동"}
+
+
+def trade_area(lawd, ym):
+    if lawd == "41196" and ym < "202401":
+        return "41190"  # 오정구 재설치 이전에는 부천시 코드
+    return lawd
+
+
 MONTHS = 60  # 2021~22 전고점 포함
 MIN_AR, MAX_AR = 45, 105  # 전용㎡. 20평대(59㎡)~30평대(84㎡, 99㎡) 포함
 LIST_URL = "https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4"  # 공동주택 단지 목록
@@ -15,6 +26,7 @@ INFO_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassIn
 DTL_URL = "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusDtlInfoV5"  # 상세정보(주차·역·학교)
 GEO_URL = "https://dapi.kakao.com/v2/local/search/address.json"  # 카카오 주소 → 좌표 (지도용, 선택)
 SCHOOL_URL = "https://www.schoolinfo.go.kr/openApi.do"  # 학교알리미 (학군: 전입·전출 학생 수)
+NEIS_URL = "https://open.neis.go.kr/hub/acaInsTiInfo"
 CACHE = "kapt_cache.json"  # 세대수는 거의 안 바뀌니 단지코드별로 캐시, 새 단지만 조회
 COLS = ["gu", "dong", "apt", "area", "price", "date", "floor", "build", "direct"]  # direct: 1=직거래
 
@@ -177,7 +189,7 @@ def geocode(cache, key, lookup=kakao_geo):
             continue
         lot = addr_lot(v["addr"])
         try:
-            p = lookup(f"서울특별시 {v['gu']} {lot[0]} {lot[1]}", key) if lot else None
+            p = lookup(f"{v['addr'].split()[0]} {v['gu']} {lot[0]} {lot[1]}", key) if lot else None
         except (OSError, ValueError, KeyError) as e:
             print("좌표 수집 중단:", str(e)[:200], file=sys.stderr)
             return
@@ -187,20 +199,107 @@ def geocode(cache, key, lookup=kakao_geo):
 SCHOOL_KIND = {"02": "초", "03": "중"}
 
 
+DONG_ALIASES = {
+    "양천구": {"목": "목동", "신정": "신정동", "신월": "신월동"},
+    "강서구": {"화곡": "화곡동", "등촌": "등촌동", "가양": "가양동", "방화": "방화동"},
+}
+
+
+def academy_dong(row, gu, dongs):
+    if row.get("ACA_INSTI_SC_NM") != "학원" or row.get("REG_STTUS_NM") != "개원":
+        return None
+    if re.sub(r"[.·\s]", "", row.get("REALM_SC_NM") or "") != "입시검정및보습":
+        return None
+    address = row.get("FA_RDNMA") or ""
+    if not re.match(rf"^서울(?:특별시|시)?\s+{gu}\s", address):
+        return None
+    detail = row.get("FA_RDNDA") or ""
+    tokens = re.findall(r"(?:^|[\s(])([가-힣]+(?:동\d+가|\d+동|동))(?=[\s,)]|$)", address + " " + detail)
+    matches = set()
+    for name in tokens:
+        alias = re.fullmatch(r"([가-힣]+)제?(\d+)동", name)
+        if alias:
+            base = alias[1].removesuffix("제")
+            name = DONG_ALIASES.get(gu, {}).get(base, name)
+        if name in dongs:
+            matches.add(name)
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def academy_counts(key, rows):
+    counts = {}
+    page_size = 1000
+    for gu in GU.values():
+        dongs = {r[1] for r in rows if r[0] == gu and r[1]}
+        seen = set()
+        page, total = 1, None
+        while total is None or (page - 1) * page_size < total:
+            data = json.loads(http(NEIS_URL, {"KEY": key, "Type": "json",
+                                             "ATPT_OFCDC_SC_CODE": "B10", "ADMST_ZONE_NM": gu,
+                                             "pIndex": page, "pSize": page_size}))
+            head, body = data["acaInsTiInfo"]
+            reported = int(head["head"][0]["list_total_count"])
+            batch = body["row"]
+            if (head["head"][1]["RESULT"]["CODE"] != "INFO-000" or
+                    (total is not None and reported != total) or
+                    len(batch) != min(page_size, reported - (page - 1) * page_size)):
+                raise RuntimeError("학원 목록이 불완전합니다")
+            total = reported
+            for row in batch:
+                code = (row.get("ACA_INSTI_SC_NM"), row["ACA_ASNUM"])
+                if not code[1] or code in seen or row.get("ADMST_ZONE_NM") != gu:
+                    raise RuntimeError("학원 목록에 중복 또는 다른 지역이 있습니다")
+                seen.add(code)
+                if dong := academy_dong(row, gu, dongs):
+                    k = f"{gu}|{dong}"
+                    counts[k] = counts.get(k, 0) + 1
+            page += 1
+    return counts
+
+
+def class_sizes(key, params):
+    data = json.loads(http(SCHOOL_URL, {**params, "apiKey": key, "apiType": "09"}))
+    if data.get("resultCode") != "success" or not data.get("list"):
+        raise RuntimeError("학급별 학생 수 응답 없음")
+    sizes = {}
+    for row in data["list"]:
+        classes = num(row.get("COL_C_SUM"))
+        students = num(row.get("COL_S_SUM"))
+        if row.get("SCHUL_CODE") and classes > 0 and students > 0:
+            sizes[row["SCHUL_CODE"]] = round(students / classes, 1)
+    return sizes
+
+
 def school_stats(key, year):
     """구별 초·중학교의 1년 전입·전출·재학생 수. 공시 전이면 전년도. 진학률(apiType 52)은 공개 API에 데이터가 없어 대신 씀."""
     out = {}
     for lawd, gu in GU.items():
         for kc, kind in SCHOOL_KIND.items():
             for y in (year, year - 1):
-                d = json.loads(http(SCHOOL_URL, {"apiKey": key, "apiType": "10", "pbanYr": y, "schulKndCode": kc, "sidoCode": "11", "sggCode": lawd}))
+                params = {"pbanYr": y, "schulKndCode": kc, "sidoCode": "11", "sggCode": lawd}
+                d = json.loads(http(SCHOOL_URL, {**params, "apiKey": key, "apiType": "10"}))
                 if d.get("resultCode") == "success" and d.get("list"):
                     break
             else:
                 raise RuntimeError(f"학교알리미 {gu} {kind}: {d.get('resultMsg')}")
+            try:
+                sizes = class_sizes(key, params)
+            except (RuntimeError, OSError, ValueError, KeyError, TypeError):
+                sizes = {}
+                print(f"학급별 학생 수 수집 실패: {gu} {kind}", file=sys.stderr)
+            older = {}
+            if any(s.get("SCHUL_CODE") and s["SCHUL_CODE"] not in sizes for s in d["list"]):
+                try:
+                    older = class_sizes(key, {**params, "pbanYr": y - 1})
+                except (RuntimeError, OSError, ValueError, KeyError, TypeError):
+                    pass
             for s in d["list"]:
                 if num(s.get("STDNT_SUM")):
                     out[s["SCHUL_NM"]] = {"k": kind, "gu": gu, "in": num(s.get("MVIN_SUM")), "out": num(s.get("MVT_SUM")), "n": num(s.get("STDNT_SUM")), "y": y}
+                    if s.get("SCHUL_CODE") in sizes:
+                        out[s["SCHUL_NM"]]["cls"] = sizes[s["SCHUL_CODE"]]
+                    elif s.get("SCHUL_CODE") in older:
+                        out[s["SCHUL_NM"]].update(cls=older[s["SCHUL_CODE"]], cls_y=y - 1)
     return out
 
 
@@ -248,7 +347,7 @@ def households(key, lots):
     cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
     fails, dfails, dtl_on = 0, 0, True
     try:
-        for lawd, gu in GU.items():
+        for lawd, gu in TRADE_GU.items():
             page = 1
             while True:
                 b = jbody(http(LIST_URL, {"serviceKey": key, "sigunguCode": lawd, "pageNo": page, "numOfRows": 1000}))
@@ -298,12 +397,17 @@ def households(key, lots):
 def main():
     key = urllib.parse.unquote(os.environ["MOLIT_KEY"].strip())  # Encoding/Decoding 키 둘 다 허용
     rows, lots = [], {}
-    for lawd, gu in GU.items():
+    for lawd, gu in TRADE_GU.items():
         for ym in months(MONTHS):
             page = 1
             while True:
-                total, got = parse(get(key, lawd, ym, page), gu, lots)
-                rows += got
+                page_lots = {}
+                total, got = parse(get(key, trade_area(lawd, ym), ym, page), gu, page_lots)
+                if lawd == "41196":
+                    got = [row for row in got if row[1] in DAEJANG_AREA]
+                    page_lots = {k: v for k, v in page_lots.items() if k[1] in DAEJANG_AREA}
+                rows.extend(got)
+                lots.update(page_lots)
                 if page * 1000 >= total:
                     break
                 page += 1
@@ -316,6 +420,13 @@ def main():
         geocode(cache, os.environ["KAKAO_KEY"].strip())
         save_cache(cache)
     geo = {k: [cache[c]["lat"], cache[c]["lng"]] for k, c in codes.items() if cache[c].get("lat")}
+    previous = json.load(open("data.json")) if os.path.exists("data.json") else {}
+    acad = previous.get("acad", {})
+    if neis_key := os.environ.get("NEIS_KEY", "").strip():
+        try:
+            acad = academy_counts(neis_key, rows)
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, IndexError):
+            print("학원 수집 실패, 이전 값 사용", file=sys.stderr)
     schools, fresh = {}, False
     if os.environ.get("SCHOOL_KEY", "").strip():
         try:
@@ -323,8 +434,15 @@ def main():
             fresh = True
         except (RuntimeError, OSError, ValueError, KeyError) as e:
             print("학교 정보 수집 실패, 이전 값 사용:", str(e)[:200], file=sys.stderr)
-    if not schools and os.path.exists("data.json"):  # 실패해도 어제 학군 정보는 유지
-        schools = json.load(open("data.json")).get("schools", {})
+    old_schools = previous.get("schools", {})
+    if not schools:
+        schools = old_schools
+    else:
+        for name, school in schools.items():
+            old = old_schools.get(name, {})
+            if "cls" not in school and "cls" in old and all(old.get(k) == school[k] for k in ("gu", "k")):
+                school["cls"] = old["cls"]
+                school["cls_y"] = old.get("cls_y", old.get("y"))
     for k, c in codes.items():
         if k in info:
             info[k]["sch"] = link_schools(cache[c].get("edu"), cache[c]["gu"], schools)
@@ -334,7 +452,7 @@ def main():
     print("세대수 매칭", len(hh), "상세정보", len(info), "좌표", len(geo), "학교 연결", sum(bool(v.get("sch")) for v in info.values()), "/", len(lots), file=sys.stderr)
     with open("data.json.tmp", "w") as f:
         json.dump({"updated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
-                   "cols": COLS, "rows": rows, "hh": hh, "info": info, "geo": geo, "schools": schools}, f, ensure_ascii=False, separators=(",", ":"))
+                   "cols": COLS, "rows": rows, "hh": hh, "info": info, "geo": geo, "schools": schools, "acad": acad}, f, ensure_ascii=False, separators=(",", ":"))
     os.replace("data.json.tmp", "data.json")  # 쓰다 실패해도 잘린 파일이 남지 않게
 
 
