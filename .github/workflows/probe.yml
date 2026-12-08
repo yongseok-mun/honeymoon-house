@@ -18,9 +18,7 @@ jobs:
                   return json.loads(t)
               except ValueError:
                   print("JSON 아님:", t[:500]); return None
-          for name, p in [("진로52-2025", dict(apiType="52", pbanYr="2025", schulKndCode="03", sidoCode="11")),
-                          ("진로52-2025-강서", dict(apiType="52", pbanYr="2025", schulKndCode="03", sidoCode="11", sggCode="11500")),
-                          ("기본0-중", dict(apiType="0", schulKndCode="03", sidoCode="11", sggCode="11500"))]:
+          for name, p in [(f"진로52-{y}-{g}", dict(apiType="52", pbanYr=str(y), schulKndCode="03", sidoCode="11", sggCode=g)) for y in (2026, 2024, 2023) for g in ("11500", "11470")]:
               d = call(**p)
               if d is None: continue
               print("=====", name, "최상위 키:", list(d)[:10])
