@@ -62,6 +62,7 @@
   #map { height:420px; border-radius:10px; border:1px solid var(--line); z-index:0 } .leaflet-tooltip { font:13px/1.4 -apple-system,sans-serif }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px }
   a { color:var(--accent) }
+  .acct { margin:6px 0 2px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px } .acct .err { color:#d63b3b }
   .content { min-width:0 } #fBtn, .fsheet-head, #fApply, .fback { display:none }
   /* 상세: 넓은 화면은 오른쪽 드로어(뒤 목록을 계속 누를 수 있게 모달 아님), 폰은 아래 시트 */
   @media (min-width:701px) {
@@ -100,6 +101,7 @@
 <main>
   <h1>신혼집 실거래가</h1>
   <div class="mute">국토교통부 아파트 매매 실거래가 · 해제거래 제외 · 업데이트 <span id="updated">-</span></div>
+  <div id="acct" class="acct"><button id="loginBtn" type="button">Google 로그인</button> <span id="acctMsg" class="mute">로그인하면 찜·메모가 두 사람 기기에 실시간으로 공유돼요</span></div>
 
   <button id="fBtn" type="button" aria-controls="filters" aria-expanded="false">필터</button>
   <div class="layout">
@@ -167,7 +169,8 @@
     <div id="dInfo" class="dinfo"></div>
     <div class="scroll"><table><thead><tr><th>면적 (공급평형 · 전용)</th><th>1년 거래</th><th>1년 중위</th><th>최근 거래</th></tr></thead><tbody id="dAreas"></tbody></table></div>
     <p><button id="favBtn" type="button"></button></p>
-    <textarea id="memo" placeholder="임장 메모 (이 기기에 저장 · 찜 공유 링크로 상대에게 전달, 보낸 사람 이름이 붙어요)"></textarea>
+    <textarea id="memo" maxlength="5000" placeholder="임장 메모 (로그인하면 두 사람이 같이 보고 고쳐요 · 로그인 안 하면 이 기기에만 저장)"></textarea>
+    <div id="memoBy" class="mute"></div>
     <div class="chart"><canvas id="cx"></canvas></div>
     <div class="scroll"><table><thead><tr><th>계약일</th><th>면적 (공급평형 · 전용)</th><th>층</th><th>거래가</th></tr></thead><tbody id="dRows"></tbody></table></div>
   </dialog>
@@ -197,7 +200,8 @@ let HH = {}, INFO = {}, GEO = {}, SCH = {}, map, mapLayer, ROWS = [], trend, cx,
 // 찜·메모: { "구|동|단지": "메모" } 를 이 기기 localStorage에 저장, 공유는 URL #fav= 로 주고받아 합침
 // shortcut: 기기 간 자동 동기화 없음(링크로 수동 병합), 불편해지면 공유 저장소(시트 등)로 교체
 const FAV = JSON.parse(localStorage.getItem('fav') || '{}');
-const saveFav = () => localStorage.setItem('fav', JSON.stringify(FAV));
+// 단지 k의 찜·메모 저장: 로그인해 공유 중이면 아래 모듈이 서버에만, 아니면 이 기기(localStorage)에
+const saveFav = k => { if (!window.cloudPut?.(k)) localStorage.setItem('fav', JSON.stringify(FAV)); };
 const budget = () => +$('#budget').value * 10000 || Infinity;
 $('#budget').value = localStorage.getItem('budget') ?? 10;
 $('#budget').addEventListener('input', () => localStorage.setItem('budget', $('#budget').value));
@@ -411,7 +415,7 @@ function showDetail(i) {
     : g.hh ? `<b>세대수</b>${g.hh.toLocaleString()}세대<div class="mute">주차·역 정보는 아직 수집 전 (다음 자동 업데이트 때 채워짐)</div>`
     : '<span class="mute">공동주택관리정보 미등록 단지 (주차·역 정보 없음)</span>';
   $('#favBtn').textContent = keyOf(g) in FAV ? '♥ 찜 해제' : '♡ 찜하기';
-  $('#memo').value = FAV[keyOf(g)] ?? '';
+  $('#memo').value = FAV[keyOf(g)] ?? ''; $('#memoBy').textContent = window.memoMeta?.(keyOf(g)) || '';
   // 면적별 요약: 59/84 등 섞여서 생기는 착시 방지
   const yr = T[0].date.slice(0, 4) - 1 + T[0].date.slice(4), byA = {};
   for (const t of T) (byA[areaType(t.area)] ??= []).push(t);
@@ -463,7 +467,8 @@ if (location.hash.startsWith('#fav=') || location.hash.startsWith('#by=')) {
     if (!ok.length) throw 0;
     if (confirm(`${by ? by + '님이 ' : ''}공유한 찜 ${ok.length}곳을 내 찜·메모에 합칠까요?`)) {
       for (const [k, m] of ok) FAV[k] = mergeMemo(FAV[k] ?? '', m, by);
-      saveFav(); alert(`합쳤어요. 위의 '♥ 찜 모아보기'로 볼 수 있어요.`);
+      for (const [k] of ok) saveFav(k);
+      alert(`합쳤어요. 위의 '♥ 찜 모아보기'로 볼 수 있어요.`);
     }
   } catch { alert('공유 링크가 깨졌어요.'); }
   history.replaceState(null, '', location.pathname);
@@ -477,8 +482,8 @@ fetch('data.json').then(r => r.json()).then(d => {
   $('#sort').addEventListener('input', () => { SHOW = 20; renderList(); });
   $('#more').addEventListener('click', () => { SHOW += 20; renderList(); });
   if (innerWidth > 700) $('#moreF').open = true; // 폰에선 접어둠
-  $('#favBtn').addEventListener('click', () => { const k = keyOf(cur); if (k in FAV) delete FAV[k]; else FAV[k] = $('#memo').value; saveFav(); $('#favBtn').textContent = k in FAV ? '♥ 찜 해제' : '♡ 찜하기'; filterSum(); drawList(filtered()); });
-  $('#memo').addEventListener('input', () => { const k = keyOf(cur), added = !(k in FAV); FAV[k] = $('#memo').value; saveFav(); $('#favBtn').textContent = '♥ 찜 해제'; filterSum();
+  $('#favBtn').addEventListener('click', () => { const k = keyOf(cur); if (k in FAV) delete FAV[k]; else FAV[k] = $('#memo').value; saveFav(k); $('#favBtn').textContent = k in FAV ? '♥ 찜 해제' : '♡ 찜하기'; filterSum(); drawList(filtered()); });
+  $('#memo').addEventListener('input', () => { const k = keyOf(cur), added = !(k in FAV); FAV[k] = $('#memo').value; saveFav(k); $('#favBtn').textContent = '♥ 찜 해제'; filterSum();
     if (added) drawList(filtered()); }); // 메모로 새로 찜되면 목록 하트·지도 색 갱신
   $('#share').addEventListener('click', async () => {
     let me = localStorage.getItem('me'); if (!me) { me = (prompt('상대에게 표시될 내 이름 (메모 앞에 붙어요)') || '').trim(); if (me) localStorage.setItem('me', me); }
@@ -497,6 +502,63 @@ fetch('data.json').then(r => r.json()).then(d => {
   $('#list').addEventListener('click', e => { const tr = e.target.closest('tr[data-i]'); if (tr) showDetail(+tr.dataset.i); });
   render();
 }).catch(e => { $('#list').innerHTML = `<tr><td colspan="11">data.json 로드 실패: ${esc(e.message)}</td></tr>`; });
+</script>
+<script type="module">
+// 로그인·찜 공유: 결혼식 앱과 같은 our-wedding 프로젝트, Firestore 'houseFav' 컬렉션 (허용된 구글 계정만 읽고 씀 — 보안 규칙에서 막음)
+// localStorage 'fav'는 로그아웃 상태에서 이 기기에만 만든 찜. 로그인하면 한 번 서버로 올리고 비움(공유 데이터는 기기에 남기지 않음)
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, doc, onSnapshot, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const app = initializeApp({ // 공개돼도 되는 웹 설정값. 실제 접근은 Firestore 규칙이 막음
+  apiKey: "AIzaSyDOgep8GcO5YpJSytSDToB-cWfBatrSHwo", authDomain: "our-wedding-bf489.firebaseapp.com",
+  projectId: "our-wedding-bf489", appId: "1:888656740300:web:a5f57e0680ac366af0a769" });
+const auth = getAuth(app), col = collection(getFirestore(app), 'houseFav');
+// shortcut: 단지 키를 그대로 인코딩해 문서 ID로 씀(1500바이트 한도 = 한글 약 160자), 단지 이름이 그보다 길어질 일은 없음
+const idOf = k => encodeURIComponent(k);
+let live = false, meta = {}, unsub = null, timers = {};
+const LOCAL = () => JSON.parse(localStorage.getItem('fav') || '{}');
+const setFAV = o => { for (const k of Object.keys(FAV)) delete FAV[k]; Object.assign(FAV, o); };
+const msg = (t, err) => { $('#acctMsg').textContent = t; $('#acctMsg').className = err ? 'err' : 'mute'; };
+const write = (k, uid) => { delete timers[k];
+  if (auth.currentUser?.uid !== uid) return Promise.reject(); // 그사이 로그아웃·계정 전환했으면 쓰지 않음
+  return (k in FAV ? setDoc(doc(col, idOf(k)), { key: k, memo: String(FAV[k]).slice(0, 5000), by: auth.currentUser.email, at: serverTimestamp() })
+    : deleteDoc(doc(col, idOf(k)))).catch(e => { msg(`저장 실패(${e.code}) — 새로고침 후 다시 해 주세요`, true); throw e; }); };
+// 공유 중이면 true: 그 단지만 서버에 씀. 찜 해제는 바로, 메모는 0.7초 멈추면(타자마다 쓰지 않게)
+window.cloudPut = k => { if (!live) return false; const uid = auth.currentUser.uid; clearTimeout(timers[k]); delete timers[k];
+  if (k in FAV) timers[k] = setTimeout(() => write(k, uid).catch(() => {}), 700); else write(k, uid).catch(() => {}); return true; };
+window.memoMeta = k => meta[k] ? `마지막 수정: ${meta[k]}` : '';
+const refresh = () => { filterSum(); if (ROWS.length) drawList(filtered());
+  if ($('#detail').open && cur && document.activeElement !== $('#memo')) { const k = keyOf(cur); $('#memo').value = FAV[k] ?? ''; $('#memoBy').textContent = window.memoMeta(k); $('#favBtn').textContent = k in FAV ? '♥ 찜 해제' : '♡ 찜하기'; } };
+const stop = () => { $('#memo').blur(); unsub?.(); unsub = null; live = false; meta = {}; for (const t of Object.values(timers)) clearTimeout(t); timers = {}; setFAV(LOCAL()); refresh(); };
+$('#loginBtn').addEventListener('click', () => auth.currentUser // 로그아웃 전에 아직 안 보낸 메모부터 저장
+  ? Promise.all(Object.keys(timers).map(k => (clearTimeout(timers[k]), write(k, auth.currentUser.uid).catch(() => {})))).then(() => signOut(auth))
+  : signInWithPopup(auth, new GoogleAuthProvider()).catch(e => msg(`로그인 실패: ${e.code}`, true)));
+onAuthStateChanged(auth, user => {
+  stop(); // 로그아웃·계정 전환: 예약된 쓰기 취소, 공유 찜은 화면에서 내리고 이 기기 찜으로 돌아감
+  $('#loginBtn').textContent = user ? '로그아웃' : 'Google 로그인';
+  if (!user) return msg('로그인하면 찜·메모가 두 사람 기기에 실시간으로 공유돼요');
+  msg(`${user.email} · 불러오는 중…`);
+  unsub = onSnapshot(col, { includeMetadataChanges: true }, snap => {
+    if (!live && snap.metadata.fromCache) return; // 서버 확인 전 캐시로는 합치지 않음
+    const next = {}; meta = {};
+    snap.forEach(d => { const x = d.data(); if (typeof x.key === 'string' && typeof x.memo === 'string') { next[x.key] = x.memo; meta[x.key] = x.by; } });
+    const typing = document.activeElement === $('#memo') && cur ? keyOf(cur) : null;
+    for (const k of [...Object.keys(timers), typing]) if (k && k in FAV) next[k] = FAV[k]; // 아직 안 보낸 내 편집·입력 중인 메모는 유지
+    const up = [], loc = LOCAL();
+    if (!live) { // 처음 연결: 이 기기에만 있던 찜을 올림, 같은 단지에 메모가 둘이면 합침
+      for (const [k, m] of Object.entries(loc)) {
+        if (!(k in next)) next[k] = m; else if (m && m !== next[k]) next[k] = mergeMemo(next[k], m, ''); else continue;
+        up.push(k);
+      }
+    }
+    setFAV(next);
+    if (!live) { live = true; // 기기 찜은 서버 저장이 다 성공한 뒤에만 지움(실패하면 다음 로그인 때 다시 올림)
+      // 저장된 단지만, 그사이 바뀌지 않았고 5000자 안에 다 들어간 것만 기기에서 지움
+      up.forEach(k => write(k, user.uid).then(() => { const L = LOCAL();
+        if (L[k] === loc[k] && String(next[k]).length <= 5000) { delete L[k]; localStorage.setItem('fav', JSON.stringify(L)); } }, () => {})); }
+    msg(`${user.email} · 찜 ${Object.keys(FAV).length}곳 공유 중`); refresh();
+  }, e => { stop(); msg(e.code === 'permission-denied' ? `${user.email} 계정은 접근 권한이 없어요 (찜은 이 기기에만 저장)` : `불러오기 실패: ${e.code}`, true); });
+});
 </script>
 </body>
 </html>
