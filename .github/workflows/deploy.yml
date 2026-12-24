@@ -11,8 +11,8 @@ on:
 permissions: { contents: read }
 jobs:
   collect:
-    # 데이터 수집 코드/워크플로가 바뀌면 즉시 갱신; 화면만 바뀐 push는 기존처럼 배포만.
-    if: github.event_name != 'push' || contains(github.event.head_commit.modified, 'fetch.py') || contains(github.event.head_commit.modified, '.github/workflows/deploy.yml')
+    # 화면만 바뀐 push는 배포만; [refresh-data] 커밋은 수집도 즉시 실행.
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[refresh-data]')
     runs-on: ubuntu-latest
     timeout-minutes: 75
     concurrency: { group: house-data, cancel-in-progress: false }
