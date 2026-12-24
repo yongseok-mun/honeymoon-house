@@ -146,4 +146,21 @@ with patch("fetch.GU", {"11470": "양천구"}), patch("fetch.SCHOOL_KIND", {"02"
         "fetch.class_sizes", side_effect=[RuntimeError(), {"A": 24.7}]):
     result = school_stats("키", 2026)["학교"]
     assert (result["y"], result["cls"], result["cls_y"]) == (2026, 24.7, 2025)
+from fetch import COLS, collection_periods
+assert TRADE_GU["41210"] == "광명시"
+assert trade_area("41210", "202312") == "41210"
+assert trade_area("41210", "202612") == "41210"
+gm_xml = XML.replace("마곡동", "철산동").replace("마곡엠밸리7단지", "테스트단지")
+gm_lots = {}
+_, gm_rows = parse(gm_xml, "광명시", gm_lots)
+assert gm_rows[0][:3] == ["광명시", "철산동", "테스트단지"]
+assert ("광명시", "철산동", "테스트단지") in gm_lots
+window = months(60, date(2026, 12, 24))
+previous = {"cols": COLS, "rows": [["강서구"], ["부천 오정구"]]}
+periods = collection_periods(previous, window)
+assert periods["41210"] == window
+assert periods["11500"] == window[:3]
+assert periods["41196"] == window[:3]
+assert all(p == window for p in collection_periods(previous, window, True).values())
+assert all(p == window for p in collection_periods({"cols": [], "rows": previous["rows"]}, window).values())
 print("ok")

@@ -121,6 +121,7 @@
       <label><input type="checkbox" name="gu" value="금천구">금천</label>
       <label><input type="checkbox" name="gu" value="구로구">구로</label>
       <label title="대장동·오정동·원종동·삼정동"><input type="checkbox" name="gu" value="부천 오정구">부천 대장 일대</label>
+      <label><input type="checkbox" name="gu" value="광명시">광명</label>
     </fieldset>
     <fieldset><legend>평형</legend>
       <label><input type="checkbox" name="band" value="20" checked>20평대 <span class="mute">(전용 49~66㎡ · 공급 ≈20~26평형)</span></label>
@@ -147,7 +148,7 @@
   <h2>임장 추천 (단지 × 면적별) <select id="sort"><option value="score">추천 점수순</option><option value="price">가격 낮은순</option><option value="peak">전고점 대비 많이 빠진순</option><option value="hh">세대수 많은순</option><option value="park">주차 넉넉한순</option><option value="edu">학군 순위 높은순</option><option value="n12">거래 많은순</option><option value="build">신축순</option></select></h2>
   <div class="mute">예산 안 점수 상위 10곳에 ★ · 예산 +10% 옵션으로 포함한 후보는 흐리게 · 행을 누르면 상세</div>
   <details class="terms"><summary>용어 설명</summary><dl>
-    <dt>점수</dt><dd>같은 구 단지들의 ㎡당 시세 중간값보다 얼마나 싼지 50% (세대수·예산 필터와 무관하게 같은 평형대 전체로 계산) + 최근 1년 거래량 25% + 준공연도 25%. 통근시간은 점수에 안 넣고 참고로만 표시.</dd>
+    <dt>점수</dt><dd>같은 지역 단지들의 ㎡당 시세 중간값보다 얼마나 싼지 50% (세대수·예산 필터와 무관하게 같은 평형대 전체로 계산) + 최근 1년 거래량 25% + 준공연도 25%. 통근시간은 점수에 안 넣고 참고로만 표시.</dd>
     <dt>가격 (6개월 중위)</dt><dd>최근 6개월 거래가를 줄 세운 가운데 값. 한두 건 튀는 거래에 덜 흔들림. 오르는 장에서는 실제 호가보다 낮게 보일 수 있어 '최근' 거래가를 같이 표시.</dd>
     <dt>6개월 변동</dt><dd>최근 6개월 중위가 ÷ 그 전 6개월 중위가.</dd>
     <dt>전고점 대비</dt><dd>지난 5년 중 ㎡당 가격이 가장 높았던 달(거래 2건 이상인 달)과 비교해 지금 얼마나 낮은지. '신고가권' = 거의 최고가.</dd>
@@ -157,7 +158,7 @@
     <dt>3개월 이동 중위</dt><dd>추이 그래프의 각 달 값 = 그 달 포함 최근 3개월 거래의 중위가. 거래가 적은 달의 출렁임을 줄임.</dd>
   </dl></details>
   <div class="scroll"><table>
-    <thead><tr><th>점수</th><th>단지</th><th>면적 (공급평형 · 전용)</th><th>구·동</th><th>세대수</th><th>가격 (6개월 중위)</th><th>6개월 변동</th><th>전고점 대비</th><th>1년 거래</th><th>준공</th><th>통근(추정)</th></tr></thead>
+    <thead><tr><th>점수</th><th>단지</th><th>면적 (공급평형 · 전용)</th><th>시·구·동</th><th>세대수</th><th>가격 (6개월 중위)</th><th>6개월 변동</th><th>전고점 대비</th><th>1년 거래</th><th>준공</th><th>통근(추정)</th></tr></thead>
     <tbody id="list"><tr><td colspan="11">실거래 데이터 불러오는 중… (처음엔 몇 초 걸려요)</td></tr></tbody>
   </table></div>
   <p><button id="more" type="button" hidden></button></p>
@@ -168,7 +169,7 @@
     <div id="map"></div>
   </section>
 
-  <h2>구별 시세 추이 <select id="tband"><option value="30">30평대 (전용 66~105㎡)</option><option value="20">20평대 (전용 49~66㎡)</option></select></h2>
+  <h2>지역별 시세 추이 <select id="tband"><option value="30">30평대 (전용 66~105㎡)</option><option value="20">20평대 (전용 49~66㎡)</option></select></h2>
   <div class="mute">3개월 이동 중위가 · 점선 = 최근 2개월(신고기한 30일이라 아직 집계 중)</div>
   <div class="chart"><canvas id="trend"></canvas></div>
 
@@ -210,7 +211,7 @@ const COMMUTE = {
            상암동:35, 성산동:35, 중동:35, 아현동:35, 동교동:35, 신수동:35, 현석동:35, 창전동:35, 구수동:35, 염리동:37, 대흥동:37, 연남동:38, 노고산동:38 },
 };
 const DEFAULT_MIN = 35;
-const GU_COLOR = { 강서구:'#2f6fde', 양천구:'#16a34a', 마포구:'#e0a100', 영등포구:'#d63b3b', 서대문구:'#7858c5', 동작구:'#087f9c', 금천구:'#a04e18', 구로구:'#9c397d', '부천 오정구':'#405a67' };
+const GU_COLOR = { 강서구:'#2f6fde', 양천구:'#16a34a', 마포구:'#e0a100', 영등포구:'#d63b3b', 서대문구:'#7858c5', 동작구:'#087f9c', 금천구:'#a04e18', 구로구:'#9c397d', '부천 오정구':'#405a67', '광명시':'#7a4b28' };
 
 const $ = s => document.querySelector(s);
 const eok = v => (v / 10000).toFixed(2).replace(/\.?0+$/, '') + '억';

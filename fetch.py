@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 URL = "https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade"
 GU = {"11500": "강서구", "11470": "양천구", "11440": "마포구", "11560": "영등포구"}
 TRADE_GU = {**GU, "11410": "서대문구", "11590": "동작구", "11545": "금천구", "11530": "구로구",
-            "41196": "부천 오정구"}
+            "41196": "부천 오정구", "41210": "광명시"}
 DAEJANG_AREA = {"대장동", "오정동", "원종동", "삼정동"}
 
 
@@ -394,20 +394,26 @@ def households(key, lots):
     return match(lots, cache)
 
 
+def collection_periods(previous, window, full_refresh=False):
+    """기존 지역은 최근 3개월 갱신, 새 지역은 전체 60개월 소급 수집."""
+    existing = {r[0] for r in previous.get("rows", [])} if previous.get("cols") == COLS and not full_refresh else set()
+    return {lawd: window[:3] if gu in existing else window for lawd, gu in TRADE_GU.items()}
+
+
 def main():
     key = urllib.parse.unquote(os.environ["MOLIT_KEY"].strip())  # Encoding/Decoding 키 둘 다 허용
     previous = json.load(open("data.json")) if os.path.exists("data.json") else {}
     window = months(MONTHS)
     old_rows = previous.get("rows", [])
-    incremental = (os.environ.get("FULL_REFRESH") != "true" and previous.get("cols") == COLS
-                   and {r[0] for r in old_rows} >= set(TRADE_GU.values()))
-    periods = window[:3] if incremental else window
-    start = periods[-1][:4] + "-" + periods[-1][4:]
+    periods_by_area = collection_periods(previous, window, os.environ.get("FULL_REFRESH") == "true")
+    incremental = any(len(p) < len(window) for p in periods_by_area.values())
+    starts = {TRADE_GU[lawd]: p[-1][:4] + "-" + p[-1][4:] for lawd, p in periods_by_area.items()}
     oldest = window[-1][:4] + "-" + window[-1][4:]
-    rows = [r for r in old_rows if oldest <= r[5][:7] < start] if incremental else []
+    rows = [r for r in old_rows if r[0] in starts and oldest <= r[5][:7] < starts[r[0]]] if incremental else []
     lots = {}
-    print(f"실거래 {len(periods)}개월 수집", file=sys.stderr)
     for lawd, gu in TRADE_GU.items():
+        periods = periods_by_area[lawd]
+        print(f"{gu} 실거래 {len(periods)}개월 수집", file=sys.stderr)
         for ym in periods:
             page = 1
             while True:
